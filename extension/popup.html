@@ -1,46 +1,235 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self'; object-src 'self'; style-src 'self' 'unsafe-inline'">
   <title>SHIVAX</title>
   <link rel="stylesheet" href="popup.css">
-  <script src="popup.js" defer></script>
 </head>
 <body>
-  <header>
-    <div class="brand">
-      <img src="assets/icons/icon48.png" width="34" height="34" alt="">
-      <div><h1>SHIVAX<span>.</span></h1><p data-i="tagline">Know before you trust.</p></div>
-    </div>
-    <div class="language" role="group" aria-label="Language / भाषा">
-      <button type="button" id="en" lang="en" aria-pressed="true">EN</button>
-      <button type="button" id="ne" lang="ne" aria-pressed="false">नेपाली</button>
-    </div>
-  </header>
-  <main>
-    <section class="website" aria-labelledby="current-label">
-      <p id="current-label" class="eyebrow" data-i="website">Current website</p>
-      <div class="site-row">
-        <div class="favicon"><img id="favicon" alt="" hidden><span id="site-icon" aria-hidden="true">◎</span></div>
-        <div class="site-details"><strong id="domain">—</strong><p id="site-status" role="status">Identifying website…</p></div>
+  <div id="app">
+    <!-- Screen 1: Overview -->
+    <div id="screen-overview" class="screen active">
+      <header class="header">
+        <div class="logo-row">
+          <div class="logo-icon"></div>
+          <div>
+            <h1 class="logo">SHIVAX</h1>
+            <p class="tagline">SECURITY LAYER</p>
+          </div>
+        </div>
+        <div class="server-status" id="server-status">
+          <span class="status-dot" id="status-dot"></span>
+          <span class="status-text" id="status-text">Checking...</span>
+        </div>
+      </header>
+
+      <div id="loading-state" class="state">
+        <div class="spinner"></div>
+        <p class="state-text">Analyzing website...</p>
+        <p class="state-subtext" id="loading-detail">Running local analysis</p>
       </div>
-    </section>
-    <button type="button" class="scan" id="scan" disabled>
-      <span id="spinner" aria-hidden="true" hidden></span><span id="scan-label">Scan Website</span>
-      <span class="arrow" id="scan-arrow" aria-hidden="true">→</span>
-    </button>
-    <div id="feedback" class="feedback" aria-live="polite" aria-atomic="true"></div>
-    <section id="result" class="result" aria-live="polite" hidden>
-      <div class="result-kicker"><span id="dot"></span><span id="risk-label"></span></div>
-      <h2 id="result-title"></h2>
-      <p id="result-description"></p>
-      <ul id="findings"></ul>
-      <p id="more" hidden></p>
-      <p id="coverage" class="coverage"></p>
-    </section>
-    <p class="privacy"><span aria-hidden="true">✓</span> <span data-i="privacy">Local checks only. No page data is uploaded.</span></p>
-  </main>
-  <footer data-i="disclaimer">A risk-awareness tool, not a guarantee of safety.</footer>
+
+      <div id="error-state" class="state hidden">
+        <div class="error-icon">!</div>
+        <p class="state-text" id="error-message">This page cannot be analyzed.</p>
+        <p class="state-subtext">Try opening a normal website.</p>
+      </div>
+
+      <div id="result-state" class="hidden">
+        <div class="domain-card">
+          <p class="domain-label">DOMAIN</p>
+          <p class="domain-value" id="domain-display">-</p>
+        </div>
+
+        <div class="score-section">
+          <div class="score-ring" id="score-ring">
+            <svg viewBox="0 0 120 120" class="score-svg">
+              <circle cx="60" cy="60" r="52" class="score-bg" />
+              <circle cx="60" cy="60" r="52" class="score-fill" id="score-circle" />
+            </svg>
+            <div class="score-inner">
+              <span class="score-number" id="score-number">-</span>
+              <span class="score-max">/100</span>
+            </div>
+          </div>
+          <p class="risk-level" id="risk-level">-</p>
+        </div>
+
+        <div class="checks-section">
+          <h3 class="section-title">Security Checks</h3>
+          <div class="checks-list" id="checks-list"></div>
+        </div>
+
+        <!-- Password Section -->
+        <div id="password-section" class="hidden">
+          <h3 class="section-title" style="color:var(--accent-cyan);border-bottom-color:rgba(0,212,255,0.3);">Password Shield</h3>
+          <div id="password-list"></div>
+        </div>
+
+        <!-- Deepfake Section -->
+        <div id="deepfake-section" class="hidden">
+          <h3 class="section-title" style="color:var(--accent-orange);border-bottom-color:rgba(255,107,53,0.3);">Deepfake Detection</h3>
+          <div id="deepfake-list"></div>
+        </div>
+
+        <div id="dna-section" class="hidden">
+          <h3 class="section-title" style="color:var(--accent-purple);border-bottom-color:rgba(168,85,247,0.3);">Site DNA</h3>
+          <div class="dna-card" id="dna-card"></div>
+        </div>
+
+        <div id="impersonation-section" class="hidden">
+          <h3 class="section-title" style="color:var(--accent-red);border-bottom-color:rgba(255,59,92,0.3);">Impersonation Alerts</h3>
+          <div id="impersonation-list"></div>
+        </div>
+
+        <div id="positive-signals-section" class="hidden">
+          <h3 class="section-title section-title-pass">Positive Signals</h3>
+          <div class="checks-list" id="positive-list"></div>
+        </div>
+
+        <div class="recommendation-section">
+          <h3 class="section-title">Recommendation</h3>
+          <p class="recommendation-text" id="recommendation-text">-</p>
+        </div>
+
+        <button class="btn-full" id="btn-full-analysis">View Full Analysis</button>
+      </div>
+    </div>
+
+    <!-- Screen 2: Full Analysis -->
+    <div id="screen-full" class="screen">
+      <header class="header header-compact">
+        <button class="back-btn" id="btn-back">&larr; Back</button>
+        <h2 class="screen-title">Full Analysis</h2>
+      </header>
+
+      <div class="full-analysis" id="full-analysis-content"></div>
+    </div>
+
+    <!-- Screen 3: Settings -->
+    <div id="screen-settings" class="screen">
+      <header class="header header-compact">
+        <button class="back-btn" id="btn-settings-back">&larr; Back</button>
+        <h2 class="screen-title">Settings</h2>
+      </header>
+
+      <div class="settings-content">
+        <div class="setting-group">
+          <div class="setting-row">
+            <label class="setting-label">Real-Time Auto-Protect</label>
+            <label class="toggle">
+              <input type="checkbox" id="toggle-autoprotect" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <p class="setting-desc">Automatically scores every site you visit and warns you on the page itself — no need to open the popup</p>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-row">
+            <label class="setting-label">Block Trackers</label>
+            <label class="toggle"><input type="checkbox" id="toggle-trackers"><span class="toggle-slider"></span></label>
+          </div>
+          <p class="setting-desc">Blocks third-party analytics and ad requests</p>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-row">
+            <label class="setting-label">Upgrade to HTTPS</label>
+            <label class="toggle"><input type="checkbox" id="toggle-https"><span class="toggle-slider"></span></label>
+          </div>
+          <p class="setting-desc">Forces HTTPS except on local network addresses. Some old sites may not load</p>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-row">
+            <label class="setting-label">Backend Enrichment</label>
+            <label class="toggle">
+              <input type="checkbox" id="toggle-backend">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <p class="setting-desc">Off by default. When on, full page addresses are sent to the server for threat checks</p>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-row">
+            <label class="setting-label">Page Alert on High Risk</label>
+            <label class="toggle">
+              <input type="checkbox" id="toggle-alerts" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <p class="setting-desc">Show warning page when navigating to high-risk sites</p>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-row">
+            <label class="setting-label">Pre-Submit Form Interceptor</label>
+            <label class="toggle">
+              <input type="checkbox" id="toggle-intercept" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <p class="setting-desc">Shows where form data goes BEFORE it's sent. Catches credential theft.</p>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-row">
+            <label class="setting-label">Password Shield</label>
+            <label class="toggle">
+              <input type="checkbox" id="toggle-password" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <p class="setting-desc">Analyzes password strength in real-time and checks breach databases</p>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-row">
+            <label class="setting-label">Deepfake Detection</label>
+            <label class="toggle">
+              <input type="checkbox" id="toggle-deepfake" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <p class="setting-desc">Scans images and videos for AI-generated content indicators</p>
+        </div>
+
+        <div class="setting-group">
+          <h3 class="setting-group-title">Recent Scans</h3>
+          <div class="settings-group"><h3>Scam Replay learning / सिकाइ</h3><p>Cancel suspicious requests and open official services independently. / शंकास्पद अनुरोध रद्द गरी आधिकारिक सेवा खोल्नुहोस्।</p><div id="replay-history" class="history-list"></div><button class="btn-secondary" id="clear-replay">Clear replay history</button></div><div id="history-list" class="history-list"></div>
+          <button class="btn-secondary" id="btn-clear-history">Clear History</button>
+        </div>
+
+        <div class="setting-group">
+          <h3 class="setting-group-title">Recent Security Events</h3>
+          <div id="event-list" class="history-list"></div>
+        </div>
+
+        <div class="setting-group">
+          <h3 class="setting-group-title">About SHIVAX</h3>
+          <p class="about-text">SHIVAX v4.0 provides comprehensive browser security: phishing protection, password strength analysis with breach detection, deepfake detection, and pre-submit form interception.</p>
+          <p class="about-text about-disclaimer">This is a risk analysis tool, not a guaranteed malware detector. Always exercise caution online.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom nav -->
+    <nav class="bottom-nav" id="bottom-nav">
+      <button class="nav-btn active" data-screen="overview">Overview</button>
+      <button class="nav-btn" data-screen="settings">Settings</button>
+    </nav>
+  </div>
+
+  <script src="utils.js"></script>
+  <script src="config.js"></script>
+  <script src="scanner.js"></script>
+  <script src="analyzer.js"></script>
+  <script src="api.js"></script>
+  <script src="popup.js"></script>
+  <script src="learning.js"></script>
 </body>
 </html>
