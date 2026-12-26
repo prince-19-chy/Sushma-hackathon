@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SHIVAX</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="assets/icons/icon48.png" width="34" height="34" alt="">
+      <div><h1>SHIVAX<span>.</span></h1><p data-i="tagline">Know before you trust.</p></div>
+    </div>
+    <div class="language" role="group" aria-label="Language / भाषा">
+      <button type="button" id="en" lang="en" aria-pressed="true">EN</button>
+      <button type="button" id="ne" lang="ne" aria-pressed="false">नेपाली</button>
+    </div>
+  </header>
+  <main>
+    <section class="website" aria-labelledby="current-label">
+      <p id="current-label" class="eyebrow" data-i="website">Current website</p>
+      <div class="site-row">
+        <div class="favicon"><img id="favicon" alt="" hidden><span id="site-icon" aria-hidden="true">◎</span></div>
+        <div class="site-details"><strong id="domain">—</strong><p id="site-status" role="status">Identifying website…</p></div>
+      </div>
+    </section>
+    <button type="button" class="scan" id="scan" disabled>
+      <span id="spinner" aria-hidden="true" hidden></span><span id="scan-label">Scan Website</span>
+      <span class="arrow" id="scan-arrow" aria-hidden="true">→</span>
+    </button>
+    <div id="feedback" class="feedback" aria-live="polite" aria-atomic="true"></div>
+    <section id="result" class="result" aria-live="polite" hidden>
+      <div class="result-kicker"><span id="dot"></span><span id="risk-label"></span></div>
+      <h2 id="result-title"></h2>
+      <p id="result-description"></p>
+      <ul id="findings"></ul>
+      <p id="more" hidden></p>
+      <p id="coverage" class="coverage"></p>
+    </section>
+    <p class="privacy"><span aria-hidden="true">✓</span> <span data-i="privacy">Local checks only. No page data is uploaded.</span></p>
+  </main>
+  <footer data-i="disclaimer">A risk-awareness tool, not a guarantee of safety.</footer>
+</body>
+</html>
