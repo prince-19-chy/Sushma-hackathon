@@ -3,9 +3,9 @@ const ShivaxConfig = {
   // For development: http://localhost:3000
   // For production: change to your deployed server URL
   API_URLS: [
-    'http://localhost:3000'
+    'http://127.0.0.1:3000'
   ],
-  API_URL: 'http://localhost:3000', // fallback, auto-updated
+  API_URL: 'http://127.0.0.1:3000', // fallback, auto-updated
 
   // Enable/disable backend
   ENABLE_BACKEND: false,
@@ -25,13 +25,6 @@ const ShivaxConfig = {
 
   SCORE: {
     // === THREAT INTELLIGENCE (highest weight) ===
-    SAFE_BROWSING_MALWARE: 60,
-    SAFE_BROWSING_SOCIAL_ENGINEERING: 55,
-    SAFE_BROWSING_UNWANTED: 40,
-    PHISHTANK_LISTED: 60,
-    URLHAUS_LISTED: 55,
-    VIRUSTOTAL_MALICIOUS: 50,
-    VIRUSTOTAL_SUSPICIOUS: 15,
 
     // === DOMAIN REPUTATION ===
     KNOWN_MALICIOUS_DOMAIN: 70,

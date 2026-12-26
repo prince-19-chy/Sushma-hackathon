@@ -25,6 +25,7 @@ const ShivaxScanner = {
     }
 
     results.isHTTPS = parsed.protocol === 'https:';
+    results.hasEmbeddedCredentials=!!(parsed.username||parsed.password);
     if (!results.isHTTPS) {
       results.details.push('Site does not use HTTPS encryption');
     }
@@ -70,7 +71,7 @@ const ShivaxScanner = {
     if (ShivaxConfig.KNOWN_MALICIOUS.indexOf(lowerHost) !== -1 ||
         ShivaxConfig.KNOWN_MALICIOUS.indexOf(rootDomain.toLowerCase()) !== -1) {
       results.isKnownMalicious = true;
-      results.details.push('KNOWN MALICIOUS DOMAIN');
+      results.details.push('LOCAL BLOCKLIST MATCH');
     }
 
     // Known safe
@@ -146,10 +147,10 @@ const ShivaxScanner = {
     // KNOWN SAFE domains get high base, everything else gets lower base
     if (urlAnalysis.isKnownSafe) {
       score = ShivaxConfig.BASE_SCORE_KNOWN_SAFE;
-      positiveSignals.push('Known trusted domain (base score: ' + score + ')');
+      positiveSignals.push('Recognized domain (not a safety guarantee; base score: ' + score + ')');
     } else if (urlAnalysis.isKnownMalicious) {
       score = 5;
-      reasons.push('KNOWN MALICIOUS DOMAIN');
+      reasons.push('LOCAL BLOCKLIST MATCH');
     } else {
       // Unknown domains get a penalty - we do NOT assume they are safe
       score = ShivaxConfig.BASE_SCORE_UNKOWN;
@@ -157,56 +158,6 @@ const ShivaxScanner = {
 
     // ===== THREAT INTELLIGENCE (HIGHEST PRIORITY) =====
     if (backendData && backendData.available !== false) {
-      // Safe Browsing
-      if (backendData.safeBrowsing) {
-        var sb = backendData.safeBrowsing;
-        if (sb.listed && sb.threats) {
-          sb.threats.forEach(function(t) {
-            if (t.type === 'MALWARE') {
-              score -= ShivaxConfig.SCORE.SAFE_BROWSING_MALWARE;
-              reasons.push('Google Safe Browsing: MALWARE DETECTED (-' + ShivaxConfig.SCORE.SAFE_BROWSING_MALWARE + ')');
-            } else if (t.type === 'SOCIAL_ENGINEERING') {
-              score -= ShivaxConfig.SCORE.SAFE_BROWSING_SOCIAL_ENGINEERING;
-              reasons.push('Google Safe Browsing: SOCIAL ENGINEERING / PHISHING (-' + ShivaxConfig.SCORE.SAFE_BROWSING_SOCIAL_ENGINEERING + ')');
-            } else if (t.type === 'UNWANTED_SOFTWARE') {
-              score -= ShivaxConfig.SCORE.SAFE_BROWSING_UNWANTED;
-              reasons.push('Google Safe Browsing: UNWANTED SOFTWARE (-' + ShivaxConfig.SCORE.SAFE_BROWSING_UNWANTED + ')');
-            } else {
-              score -= 35;
-              reasons.push('Google Safe Browsing: THREAT DETECTED (-35)');
-            }
-          });
-        }
-      }
-
-      // PhishTank
-      if (backendData.phishTank && backendData.phishTank.listed) {
-        score -= ShivaxConfig.SCORE.PHISHTANK_LISTED;
-        reasons.push('PhishTank: CONFIRMED PHISHING (-' + ShivaxConfig.SCORE.PHISHTANK_LISTED + ')');
-      }
-
-      // URLhaus
-      if (backendData.urlhaus && backendData.urlhaus.listed) {
-        score -= ShivaxConfig.SCORE.URLHAUS_LISTED;
-        reasons.push('URLhaus: MALWARE DISTRIBUTION URL (-' + ShivaxConfig.SCORE.URLHAUS_LISTED + ')');
-      }
-
-      // VirusTotal
-      if (backendData.virusTotal && backendData.virusTotal.listed) {
-        var vtScore = backendData.virusTotal.malicious || 0;
-        if (vtScore >= 5) {
-          score -= 55;
-          reasons.push('VirusTotal: ' + vtScore + ' engines flag as malicious (-55)');
-        } else if (vtScore >= 1) {
-          score -= 35;
-          reasons.push('VirusTotal: ' + vtScore + ' engine(s) flag as malicious (-35)');
-        }
-        if (backendData.virusTotal.suspicious > 0) {
-          score -= 15;
-          reasons.push('VirusTotal: ' + backendData.virusTotal.suspicious + ' engine(s) flag as suspicious (-15)');
-        }
-      }
-
       // SSL
       if (backendData.ssl && backendData.ssl.available) {
         if (backendData.ssl.isSelfSigned) {
@@ -228,34 +179,8 @@ const ShivaxScanner = {
         reasons.push('Untrusted certificate issuer (-' + ShivaxConfig.SCORE.SSL_ISSUER_UNTRUSTED + ')');
       }
 
-      // Domain age
-      if (backendData.whois && backendData.whois.available && backendData.whois.ageDays !== null) {
-        var age = backendData.whois.ageDays;
-        if (age < 1) {
-          score -= ShivaxConfig.SCORE.DOMAIN_AGE_1D;
-          reasons.push('Domain registered TODAY (-' + ShivaxConfig.SCORE.DOMAIN_AGE_1D + ')');
-        } else if (age < 7) {
-          score -= ShivaxConfig.SCORE.DOMAIN_AGE_7D;
-          reasons.push('Domain less than 7 days old (-' + ShivaxConfig.SCORE.DOMAIN_AGE_7D + ')');
-        } else if (age < 30) {
-          score -= ShivaxConfig.SCORE.DOMAIN_AGE_30D;
-          reasons.push('Domain less than 30 days old (-' + ShivaxConfig.SCORE.DOMAIN_AGE_30D + ')');
-        } else if (age < 90) {
-          score -= ShivaxConfig.SCORE.DOMAIN_AGE_90D;
-          reasons.push('Domain less than 90 days old (-' + ShivaxConfig.SCORE.DOMAIN_AGE_90D + ')');
-        } else if (age > 730) {
-          score += 3;
-          positiveSignals.push('Domain is over 2 years old (+3)');
-        }
-        if (backendData.whois.hasPrivacyProtection) {
-          score -= ShivaxConfig.SCORE.PRIVACY_PROTECTED;
-          reasons.push('WHOIS privacy protection enabled (-' + ShivaxConfig.SCORE.PRIVACY_PROTECTED + ')');
-        }
-      }
-    } else {
-      reasons.push('Threat intelligence unavailable (not evidence of safety)');
     }
-
+    // No provider reputation lookup. The local classifier is an advisory signal.
     // ===== URL SIGNALS =====
     if (!urlAnalysis.isHTTPS) {
       score -= ShivaxConfig.SCORE.NO_HTTPS;
@@ -409,7 +334,7 @@ const ShivaxScanner = {
     // ===== POSITIVE SIGNALS =====
     if (urlAnalysis.isKnownSafe) {
       score += 5;
-      positiveSignals.push('Recognized trusted domain (+5)');
+      positiveSignals.push('Recognized domain (+5; not proof of safety)');
     }
 
     if (reasons.length === 0 && !urlAnalysis.isKnownSafe) {
@@ -419,13 +344,19 @@ const ShivaxScanner = {
 
     // Clamp
     if (urlAnalysis.lookalikes?.length) {score-=30; reasons.push('Possible brand lookalike: '+urlAnalysis.lookalikes.join(', ')+' (-30)');}
-    if (backendData?.rdap?.available && !backendData.whois?.available && backendData.rdap.ageDays!==null && backendData.rdap.ageDays<30) {score-=20; reasons.push('RDAP registration less than 30 days old (-20)');}
+    if (backendData?.rdap?.available && backendData.rdap.ageDays!==null && backendData.rdap.ageDays<30) {score-=20; reasons.push('RDAP registration less than 30 days old (-20)');}
     if (backendData?.redirects?.available) {
       const r=backendData.redirects;
       if(r.loop||r.downgrade){score-=25; reasons.push('Redirect loop or HTTPS downgrade (-25)');}
       else if(r.crossOrigin){score-=10; reasons.push('Cross-origin redirect chain (-10; can be legitimate)');}
     }
     if (backendData?.ssl?.isNotYetValid) {score-=20; reasons.push('TLS certificate not yet valid (-20)');}
+    const localAI = typeof ShivaxAI!=='undefined'?ShivaxAI.predict(urlAnalysis,pageAnalysis):null;
+    if(localAI && localAI.score>=70){
+      const aiCeiling=100-Math.round(localAI.score*0.65);
+      score=Math.min(score,aiCeiling);
+      reasons.push('SHIVAX Local AI flagged possible '+(localAI.phishing.score>=localAI.download.score?'phishing':'suspicious download behavior')+' (advisory index '+localAI.score+'/100)');
+    }
     score = Math.max(0, Math.min(100, score));
 
     var level;
@@ -437,6 +368,7 @@ const ShivaxScanner = {
 
     return {
       score: score,
+      localAI: localAI,
       level: level,
       reasons: reasons,
       positiveSignals: positiveSignals

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SHIVAX",
-  "version": "4.0.0",
-  "description": "SHIVAX Scam Replay: explain suspicious forms before submitting, with bilingual learning and threat intelligence.",
+  "version": "4.2.0",
+  "description": "SHIVAX Voice Guard: spoken site risk reports, one-time voice-controlled interstitials and on-device Scam Replay.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -22,7 +22,8 @@
     "tabs",
     "webNavigation",
     "notifications",
-    "declarativeNetRequest"
+    "declarativeNetRequest",
+    "tts"
   ],
   "host_permissions": [
     "http://*/*",
@@ -51,6 +52,9 @@
       "js": [
         "config.js",
         "utils.js",
+        "ai-features.js",
+        "ai-model.js",
+        "local-ai.js",
         "scanner.js",
         "replay-core.js",
         "interceptor.js"
@@ -78,7 +82,8 @@
         "fingerprint.js",
         "password.js",
         "deepfake.js",
-        "content.js"
+        "content.js",
+        "voice-page.js"
       ],
       "run_at": "document_idle"
     }

@@ -59,20 +59,20 @@
     var noHttps = reasons.some(function(r) { return /https/i.test(r) && !/enabled/i.test(r); });
 
     if (score < 40) {
-      var headline = '\u26D4 Dangerous Website Detected';
+      var headline = '\u26D4 Potentially risky website';
       var subtext = 'SHIVAX has flagged this page. It may try to harm your device or steal your information.';
       if (isPhishing) {
-        headline = '\uD83C\uDFA3 This is a Phishing Website';
-        subtext = 'This website is pretending to be a real website to steal your passwords, credit card numbers, or personal information. Do not enter anything on this page.';
+        headline = '\uD83C\uDFA3 Possible phishing pattern';
+        subtext = 'The page shows possible impersonation indicators. Independently verify the service before entering sensitive data.';
       } else if (isMalware) {
-        headline = '\u2620\uFE0F This Website Contains Malware';
-        subtext = 'This website tries to install harmful software on your device. Visiting it could give hackers access to your computer.';
+        headline = '\u2620\uFE0F Possible harmful behavior';
+        subtext = 'Some local indicators resemble unsafe behavior. This is not a confirmed malware detection or file scan.';
       } else if (isLookalike) {
-        headline = '\u26A0\uFE0F This Website is Faking Another Website';
-        subtext = 'This website looks very similar to a real, trusted website but is a fake. It may try to steal your login or payment details.';
+        headline = '\u26A0\uFE0F Possible brand impersonation';
+        subtext = 'This website looks very similar to a recognized website but may be a lookalike. It may try to steal your login or payment details.';
       } else if (noHttps) {
         headline = '\uD83D\uDD13 This Website is Not Secure';
-        subtext = 'Anything you type here — passwords, card numbers, personal info — can be seen by hackers. Do not enter anything.';
+        subtext = 'An unencrypted connection may expose information in transit. Do not enter sensitive details.';
       }
       return { headline: headline, subtext: subtext, accentColor: '#ff3b5c', blocking: true };
     }
@@ -166,7 +166,7 @@
     getSetting('showAlerts', true, function(enabled) {
       if (!enabled) return;
       var config = getWarningConfig(score, level, reasons);
-      if (config) injectWarning(config);
+      if (config && !config.blocking && score>=60) injectWarning(config);
     });
   }
 

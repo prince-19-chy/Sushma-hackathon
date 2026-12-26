@@ -1,39 +1,26 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="script-src 'self'; object-src 'self'; style-src 'self'">
-  <title>SHIVAX Security Alert</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0a0e17; color: #e6edf3; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
-    .card { max-width: 480px; width: 90%; background: #111820; border: 1px solid #ff3b5c; border-radius: 16px; padding: 40px; text-align: center; }
-    .icon { width: 64px; height: 64px; border-radius: 50%; background: rgba(255,59,92,0.1); border: 2px solid #ff3b5c; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; font-size: 32px; color: #ff3b5c; }
-    h1 { color: #ff3b5c; font-size: 22px; margin-bottom: 8px; }
-    p { color: #8b949e; font-size: 14px; margin-bottom: 16px; line-height: 1.5; }
-    .details { background: #0a0e17; border: 1px solid #1e2d3d; border-radius: 8px; padding: 16px; margin-bottom: 16px; text-align: left; }
-    .score { color: #ffb800; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
-    .reason { color: #8b949e; font-size: 11px; margin: 2px 0; }
-    .btn-group { display: flex; gap: 12px; justify-content: center; margin-top: 20px; }
-    .btn-danger { padding: 10px 24px; background: #ff3b5c; color: white; border: none; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
-    .btn-danger:hover { background: #e0304f; }
-    .btn-secondary { padding: 10px 24px; background: transparent; color: #8b949e; border: 1px solid #1e2d3d; border-radius: 8px; font-size: 13px; cursor: pointer; }
-    .btn-secondary:hover { background: #1a2233; }
-  </style>
-</head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SHIVAX Voice Guard</title><link rel="stylesheet" href="warning.css"></head>
 <body>
-  <div class="card">
-    <div class="icon">!</div>
-    <h1>SHIVAX SECURITY ALERT</h1>
-    <p>This website has been flagged as high risk.</p>
-    <div class="details" id="details"></div>
-    <p>Do not enter passwords, payment information, or personal data on this site.</p>
-    <div class="btn-group">
-      <button class="btn-danger" id="btn-back">Go Back</button>
-      <button class="btn-secondary" id="btn-continue">Continue Anyway</button>
-    </div>
-  </div>
-  <script src="warning.js"></script>
-</body>
-</html>
+<main class="card">
+  <header><span class="brand"><span class="shield">S</span> SHIVAX</span><span class="status">ACCESS PAUSED</span></header>
+  <div class="warning-icon" aria-hidden="true">!</div>
+  <h1>Potential risk detected</h1>
+  <p id="subtitle">SHIVAX has paused access to this site. Review the local security indicators before continuing.</p>
+  <section class="site" aria-label="Website assessment">
+    <div><span class="label">Website</span><strong id="domain">Checking…</strong></div>
+    <div><span class="label">Local safety index</span><strong class="index" id="score">—</strong></div>
+  </section>
+  <section><h2>Why we paused access</h2><ul id="reasons"></ul><p class="note" id="scope">Local indicators are not a confirmed threat verdict.</p></section>
+  <section class="assistant">
+    <div class="assistant-head"><span class="orb" aria-hidden="true"><span></span><span></span><span></span></span><div><h2>Voice assistant</h2><p id="voice-status" role="status" aria-live="polite">Preparing your warning…</p></div></div>
+    <div class="speech-actions"><button id="mic" disabled>🎙 Listen to my command</button><button id="repeat" disabled>🔊 Hear warning</button></div>
+    <p class="note" id="phrase">Say “continue anyway”, “go back”, or “why blocked”. Microphone starts only when you press Listen.</p>
+    <button id="pack" class="link" hidden>Install offline speech language pack</button>
+    <form id="command-form"><label for="command">Or type a command</label><div class="command-row"><input id="command" maxlength="100" placeholder="e.g. why blocked" autocomplete="off"><button type="submit" id="send" disabled>Send</button></div></form>
+  </section>
+  <div class="actions"><button id="back" class="primary" disabled>Go to safety</button><button id="continue" class="secondary" disabled>Continue once</button></div>
+  <p class="footer">Continuing does not mark this site safe. No audio is saved or sent by SHIVAX.</p>
+</main>
+<script src="voice-core.js"></script><script src="warning.js"></script>
+</body></html>

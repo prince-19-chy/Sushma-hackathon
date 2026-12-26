@@ -37,7 +37,7 @@ const ShivaxAPI = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: (()=>{const u=new URL(url);u.search="";u.hash="";u.username="";u.password="";return u.href;})() }),
-        signal: AbortSignal.timeout(30000)
+        signal: AbortSignal.timeout(35000)
       });
 
       if (!response.ok) {

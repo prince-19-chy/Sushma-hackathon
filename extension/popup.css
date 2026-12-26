@@ -875,3 +875,5 @@ body::-webkit-scrollbar-thumb {
   color: var(--text-muted);
   line-height: 1.4;
 }
+
+#voice-mode,#voice-language{background:#111820;color:#e6edf3;border:1px solid #384556;border-radius:8px;padding:6px;max-width:150px;font:inherit;font-size:12px} #voice-speak-now{display:block;width:100%;margin-top:6px}

@@ -43,6 +43,17 @@
     statusText: document.getElementById('status-text')
   };
 
+  const mode=document.getElementById('voice-mode'),language=document.getElementById('voice-language');
+  chrome.storage.local.get({voiceMode:'all',voiceLanguage:'en'},r=>{mode.value=r.voiceMode;language.value=r.voiceLanguage;});
+  mode.addEventListener('change',()=>chrome.storage.local.set({voiceMode:mode.value}));
+  language.addEventListener('change',()=>chrome.storage.local.set({voiceLanguage:language.value}));
+  document.getElementById('voice-speak-now').addEventListener('click',async()=>{
+    const feedback=document.getElementById('voice-feedback');
+    try{
+      const r=await chrome.runtime.sendMessage({type:'SHIVAX_VOICE_SUMMARY'});
+      feedback.textContent=r?.spoken?'Reading website summary…':r?.ok?'No local voice available. Try English or install a device voice.':'Website summary unavailable. Reload this page first.';
+    }catch{feedback.textContent='Voice unavailable.';}
+  });
   var currentResult = null;
   var currentTabId = null;
 
@@ -89,8 +100,8 @@
   }
 
   function setServerStatus(online) {
-    els.statusDot.className = 'status-dot ' + (online ? 'online' : 'offline');
-    els.statusText.textContent = online ? 'Server Online' : 'Local Mode';
+    els.statusDot.className = 'status-dot online';
+    els.statusText.textContent = online ? 'Local AI + network' : 'Local AI active';
   }
 
   function getScoreColor(score) {
@@ -206,7 +217,7 @@
       html += '<div class="password-meta">' + pw.entropy + ' bits entropy | ' + (pw.weaknesses ? pw.weaknesses.length : 0) + ' issues</div>';
 
       if (pw.pwned === null) {
-        html += '<div class="password-hibp" style="color:var(--accent-yellow)">Could not check breach databases</div>';
+        html += '<div class="password-hibp" style="color:var(--accent-yellow)">Breach status unknown (offline mode)</div>';
       } else if (pw.pwned) {
         html += '<div class="password-hibp" style="color:var(--accent-red)">BREACHED: Seen ' + (pw.pwnedCount || 0).toLocaleString() + ' times in data breaches</div>';
       } else if (pw.pwned === false) {
@@ -268,7 +279,7 @@
   }
 
   function getRecommendation(score) {
-    if (score >= 90) return 'This website shows very strong security indicators. Standard online safety practices still apply.';
+    if (score >= 90) return 'Few risk indicators found. This is not verification of safety; independently verify sensitive requests.';
     if (score >= 75) return 'This website appears trustworthy based on available checks. Minor concerns may exist but are not alarming.';
     if (score >= 50) return 'This website has moderate risk indicators. Review the details carefully before entering sensitive information.';
     if (score >= 25) return 'WARNING: This website has multiple serious warning signs. Do NOT enter passwords, payment info, or personal data. Consider leaving immediately.';
@@ -309,8 +320,8 @@
     html += '<div class="analysis-row"><span class="analysis-label">Domain</span><span class="analysis-value">' + ShivaxUtils.sanitizeText(data.domain || '') + '</span></div>';
     html += '<div class="analysis-row"><span class="analysis-label">Root Domain</span><span class="analysis-value">' + ShivaxUtils.sanitizeText(ShivaxUtils.getRootDomain(data.domain || '')) + '</span></div>';
     html += '<div class="analysis-row"><span class="analysis-label">HTTPS</span><span class="analysis-value">' + (urlAnalysis.isHTTPS ? 'Yes' : 'No') + '</span></div>';
-    html += '<div class="analysis-row"><span class="analysis-label">Known Safe</span><span class="analysis-value">' + (urlAnalysis.isKnownSafe ? 'Yes' : 'No') + '</span></div>';
-    html += '<div class="analysis-row"><span class="analysis-label">Known Malicious</span><span class="analysis-value" style="' + (urlAnalysis.isKnownMalicious ? 'color:var(--accent-red)' : '') + '">' + (urlAnalysis.isKnownMalicious ? 'YES' : 'No') + '</span></div>';
+    html += '<div class="analysis-row"><span class="analysis-label">Recognized domain</span><span class="analysis-value">' + (urlAnalysis.isKnownSafe ? 'Yes' : 'No') + '</span></div>';
+    html += '<div class="analysis-row"><span class="analysis-label">Local list match</span><span class="analysis-value" style="' + (urlAnalysis.isKnownMalicious ? 'color:var(--accent-red)' : '') + '">' + (urlAnalysis.isKnownMalicious ? 'YES' : 'No') + '</span></div>';
     if (urlAnalysis.details.length > 0) {
       html += '<div style="margin-top:8px">';
       urlAnalysis.details.forEach(function(d) { html += '<div class="analysis-list-item">' + ShivaxUtils.sanitizeText(d) + '</div>'; });
@@ -318,46 +329,28 @@
     }
     html += '</div>';
 
-    // Backend Threat Intelligence
+    // Local machine-learning model. Scores are not calibrated probabilities.
+    const ai=riskResult.localAI;
+    if(ai){
+      html += '<div class="analysis-section"><h4>SHIVAX Local AI • Offline</h4>';
+      html += '<div class="analysis-row"><span class="analysis-label">Phishing pattern index</span><span class="analysis-value">'+ai.phishing.score+'/100</span></div>';
+      html += '<div class="analysis-row"><span class="analysis-label">Suspicious download pattern index</span><span class="analysis-value">'+ai.download.score+'/100</span></div>';
+      html += '<div class="analysis-row"><span class="analysis-label">Scope</span><span class="analysis-value">'+ai.scope+'</span></div>';
+      for(const r of (ai.phishing.score>=ai.download.score?ai.phishing:ai.download).reasons) html += '<div class="analysis-list-item">'+ShivaxUtils.sanitizeText(r.en+' / '+r.ne)+'</div>';
+      html += '<p class="analysis-list-item">Experimental model trained on illustrative scenarios. Not a live blacklist, malware scan or verified threat verdict.</p></div>';
+    }
     if (backend && data.serverAvailable) {
-      html += '<div class="analysis-section"><h4>Threat Intelligence</h4>';
-      if (backend.safeBrowsing) {
-        var sb = backend.safeBrowsing;
-        if (sb.available === false) { html += '<div class="analysis-row"><span class="analysis-label">Safe Browsing</span><span class="analysis-value">Could not check</span></div>'; }
-        else if (sb.listed) { html += '<div class="analysis-row"><span class="analysis-label">Safe Browsing</span><span class="analysis-value" style="color:var(--accent-red)">THREAT DETECTED</span></div>'; }
-        else { html += '<div class="analysis-row"><span class="analysis-label">Safe Browsing</span><span class="analysis-value" style="color:var(--accent-green)">Clean</span></div>'; }
-      }
-      if (backend.phishTank) {
-        var pt = backend.phishTank;
-        if (pt.available === false) { html += '<div class="analysis-row"><span class="analysis-label">PhishTank</span><span class="analysis-value">Could not check</span></div>'; }
-        else if (pt.listed) { html += '<div class="analysis-row"><span class="analysis-label">PhishTank</span><span class="analysis-value" style="color:var(--accent-red)">PHISHING CONFIRMED</span></div>'; }
-        else { html += '<div class="analysis-row"><span class="analysis-label">PhishTank</span><span class="analysis-value" style="color:var(--accent-green)">Not listed</span></div>'; }
-      }
-      if (backend.urlhaus) {
-        var uh = backend.urlhaus;
-        if (uh.available === false) { html += '<div class="analysis-row"><span class="analysis-label">URLhaus</span><span class="analysis-value">Could not check</span></div>'; }
-        else if (uh.listed) { html += '<div class="analysis-row"><span class="analysis-label">URLhaus</span><span class="analysis-value" style="color:var(--accent-red)">MALWARE URL</span></div>'; }
-        else { html += '<div class="analysis-row"><span class="analysis-label">URLhaus</span><span class="analysis-value" style="color:var(--accent-green)">Clean</span></div>'; }
-      }
-      if (backend.virusTotal) {
-        var vt = backend.virusTotal;
-        if (vt.available === false) { html += '<div class="analysis-row"><span class="analysis-label">VirusTotal</span><span class="analysis-value">Could not check</span></div>'; }
-        else if (vt.listed) { html += '<div class="analysis-row"><span class="analysis-label">VirusTotal</span><span class="analysis-value" style="color:var(--accent-red)">' + (vt.malicious || 0) + ' MALICIOUS</span></div>'; }
-        else { html += '<div class="analysis-row"><span class="analysis-label">VirusTotal</span><span class="analysis-value" style="color:var(--accent-green)">Clean (' + (vt.totalEngines || '?') + ' engines)</span></div>'; }
-      }
+      html += '<div class="analysis-section"><h4>Optional network observations</h4>';
       if (backend.ssl && backend.ssl.available) {
         html += '<div class="analysis-row"><span class="analysis-label">SSL Issuer</span><span class="analysis-value">' + ShivaxUtils.sanitizeText(backend.ssl.issuer || 'Unknown') + '</span></div>';
         html += '<div class="analysis-row"><span class="analysis-label">SSL Valid</span><span class="analysis-value">' + (backend.ssl.valid ? 'Yes' : 'No') + '</span></div>';
       }
       if (backend.rdap?.available) html += '<div class="analysis-row"><span class="analysis-label">RDAP domain age</span><span class="analysis-value">'+(backend.rdap.ageDays===null?'Unknown':Number(backend.rdap.ageDays)+' days')+'</span></div>';
       if (backend.redirects?.chain) html += '<div class="analysis-row"><span class="analysis-label">Redirect chain (HEAD)</span><span class="analysis-value">'+backend.redirects.chain.map(h=>ShivaxUtils.sanitizeText(h.origin)).join(' → ')+'</span></div>';
-      if (backend.whois && backend.whois.available) {
-        html += '<div class="analysis-row"><span class="analysis-label">Domain Age</span><span class="analysis-value">' + (backend.whois.ageYears !== null ? backend.whois.ageYears + ' years' : 'Unknown') + '</span></div>';
-      }
       html += '</div>';
     } else {
-      html += '<div class="analysis-section"><h4>Threat Intelligence</h4>';
-      html += '<div class="analysis-critical">Backend not available. Deploy backend for full threat detection.</div>';
+      html += '<div class="analysis-section"><h4>Optional network observations</h4>';
+      html += '<div class="analysis-critical">Local AI active. RDAP, TLS and redirect probing not checked.</div>';
       html += '</div>';
     }
 
@@ -492,7 +485,7 @@
         } catch (e) {}
       }
 
-      setLoadingDetail('Checking threat databases...');
+      setLoadingDetail('Running SHIVAX Local AI...');
       var backendData = null;
       var serverAvailable = false;
       if (ShivaxConfig.ENABLE_BACKEND) {
@@ -508,6 +501,8 @@
 
       // Factor deepfake into risk score
       var riskResult = ShivaxScanner.getWeightedScore(urlAnalysis, pageAnalysis, backendData);
+      const ai=riskResult.localAI;
+      if(ai) document.getElementById('ai-summary').textContent='AI pattern indexes • phishing '+ai.phishing.score+'/100 · downloads '+ai.download.score+'/100';
       if (deepfakeResult && deepfakeResult.totalRisk > 0) {
         riskResult.score = Math.max(0, riskResult.score - Math.floor(deepfakeResult.totalRisk / 5));
         if (deepfakeResult.totalRisk > 30) riskResult.reasons.push('AI-generated content detected on page (' + deepfakeResult.flaggedCount + ' items)');

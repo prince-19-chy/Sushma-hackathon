@@ -22,6 +22,15 @@
     const msg=(form.textContent||'').slice(0,5000).toLowerCase();
     if(/urgent|act now|account suspended|verify immediately|तुरुन्त|खाता बन्द/.test(msg))signals.push('urgency');
     const result=ShivaxReplay.evaluate(location.href,target,method,fields.map(x=>x.type),signals);
+    try{
+      const localAI=ShivaxAI.predict(ShivaxScanner.analyzeURL(location.href),null,{types:result.types,external:result.external,secure:result.secure,lookalike:signals.includes('lookalike'),brandMismatch:signals.includes('brand'),urgency:signals.includes('urgency')});
+      result.localAI=localAI;
+      if(localAI.phishing.score>=70 && result.types.length){
+        result.shouldPause=true;
+        result.score=Math.max(result.score,Math.round(localAI.phishing.score*0.65));
+        result.reasons.push({points:0,en:'Local AI: suspicious pattern index '+localAI.phishing.score+'/100 (advisory)',ne:'स्थानीय AI: शंकास्पद संकेत '+localAI.phishing.score+'/१०० (अनुमान)'});
+      }
+    }catch{}
     return {form,submitter,target,method,fields,result,signature:JSON.stringify([target,method,fields.map(x=>x.type),signals])};
   }
   function log(info,decision) {
@@ -45,7 +54,8 @@
     add('p',result.types.map(t=>ShivaxReplay.labels[t].join(' / ')).join(' · ')||'Form metadata only');
     add('h3','2. Declared destination / घोषित गन्तव्य');add('p',method+' '+result.destination,'dest');
     add('h3','3. Why we paused / किन रोकियो');
-    result.reasons.forEach(r=>add('p','+'+r.points+' — '+r.en+' / '+r.ne));
+    result.reasons.forEach(r=>add('p',(r.points?'+'+r.points+' — ':'')+r.en+' / '+r.ne));
+    if(result.localAI) add('p','Local AI phishing index: '+result.localAI.phishing.score+'/100 (estimate, not a confirmed threat) / स्थानीय AI को अनुमान, निश्चित खतरा होइन');
     add('h3','4. Safer next step / सुरक्षित विकल्प');
     const advice='Cancel and open the official app or website independently. Never share an OTP with another person.';
     const nepali='रद्द गर्नुहोस् र आधिकारिक एप वा वेबसाइट आफैं खोल्नुहोस्। ओटीपी अरूलाई नदिनुहोस्।';
@@ -65,7 +75,7 @@
     panel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();cancel.click();}});
     shadow.append(style,panel);document.documentElement.append(host);active={close};cancel.focus();
   }
-  function speak(text,lang){ try{const u=new SpeechSynthesisUtterance(text);u.lang=lang;const voice=speechSynthesis.getVoices().find(v=>v.lang.toLowerCase().startsWith(lang.slice(0,2)));if(voice)u.voice=voice;speechSynthesis.cancel();speechSynthesis.speak(u);}catch{} }
+  function speak(text,lang){ try{const u=new SpeechSynthesisUtterance(text);u.lang=lang;const voice=speechSynthesis.getVoices().find(v=>v.localService&&v.lang.toLowerCase().startsWith(lang.slice(0,2)));if(!voice)return;u.voice=voice;speechSynthesis.cancel();speechSynthesis.speak(u);}catch{} }
   // Delegated capture works with dynamically inserted forms without a DOM observer.
   window.addEventListener('submit',e=>{
     if(!enabled||!(e.target instanceof HTMLFormElement))return;

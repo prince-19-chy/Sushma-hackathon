@@ -16,7 +16,7 @@
           <div class="logo-icon"></div>
           <div>
             <h1 class="logo">SHIVAX</h1>
-            <p class="tagline">SECURITY LAYER</p>
+            <p class="tagline">VOICE GUARD</p>
           </div>
         </div>
         <div class="server-status" id="server-status">
@@ -55,6 +55,7 @@
             </div>
           </div>
           <p class="risk-level" id="risk-level">-</p>
+          <p class="state-subtext" id="ai-summary">Local AI • no API keys</p>
         </div>
 
         <div class="checks-section">
@@ -95,6 +96,8 @@
         </div>
 
         <button class="btn-full" id="btn-full-analysis">View Full Analysis</button>
+        <button class="btn-secondary" id="voice-speak-now">🔊 Speak website summary</button>
+        <p class="state-subtext" id="voice-feedback" role="status"></p>
       </div>
     </div>
 
@@ -116,6 +119,11 @@
       </header>
 
       <div class="settings-content">
+        <div class="setting-group">
+          <div class="setting-row"><label class="setting-label" for="voice-mode">Voice assistant</label><select id="voice-mode"><option value="all">Every visited site</option><option value="risk">Risk alerts only</option><option value="off">Muted</option></select></div>
+          <div class="setting-row"><label class="setting-label" for="voice-language">Assistant language</label><select id="voice-language"><option value="en">English</option><option value="ne">नेपाली</option></select></div>
+          <p class="setting-desc">Spoken summaries use installed local voices. Voice commands only listen on SHIVAX's warning page after pressing the microphone.</p>
+        </div>
         <div class="setting-group">
           <div class="setting-row">
             <label class="setting-label">Real-Time Auto-Protect</label>
@@ -145,13 +153,13 @@
 
         <div class="setting-group">
           <div class="setting-row">
-            <label class="setting-label">Backend Enrichment</label>
+            <label class="setting-label">Optional RDAP / TLS / Redirect checks</label>
             <label class="toggle">
               <input type="checkbox" id="toggle-backend">
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <p class="setting-desc">Off by default. When on, full page addresses are sent to the server for threat checks</p>
+          <p class="setting-desc">Off by default. Local AI always works without a server; optional checks send the URL without query, fragment or credentials to your local helper.</p>
         </div>
 
         <div class="setting-group">
@@ -184,7 +192,7 @@
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <p class="setting-desc">Analyzes password strength in real-time and checks breach databases</p>
+          <p class="setting-desc">Analyzes password strength locally; breach status is not checked.</p>
         </div>
 
         <div class="setting-group">
@@ -211,7 +219,7 @@
 
         <div class="setting-group">
           <h3 class="setting-group-title">About SHIVAX</h3>
-          <p class="about-text">SHIVAX v4.0 provides comprehensive browser security: phishing protection, password strength analysis with breach detection, deepfake detection, and pre-submit form interception.</p>
+          <p class="about-text">SHIVAX v4.2 provides comprehensive browser security: phishing protection, local password strength analysis, deepfake detection, and pre-submit form interception.</p>
           <p class="about-text about-disclaimer">This is a risk analysis tool, not a guaranteed malware detector. Always exercise caution online.</p>
         </div>
       </div>
@@ -226,6 +234,9 @@
 
   <script src="utils.js"></script>
   <script src="config.js"></script>
+  <script src="ai-features.js"></script>
+  <script src="ai-model.js"></script>
+  <script src="local-ai.js"></script>
   <script src="scanner.js"></script>
   <script src="analyzer.js"></script>
   <script src="api.js"></script>

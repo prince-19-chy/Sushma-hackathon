@@ -1,8 +1,8 @@
 (() => {
   // ===== PASSWORD STRENGTH ANALYZER =====
   // Detects password fields, shows inline tooltip with strength meter,
-  // suggestions, and HIBP breach check. All analysis LOCAL — only
-  // 5-char SHA-1 prefix leaves the device for breach check.
+  // suggestions. All analysis LOCAL; no breach database request.
+
 
   var ENABLED = true;
   var activeTooltip = null;
@@ -166,27 +166,8 @@
     return arr.join('');
   }
 
-  // ---- SHA-1 for HIBP ----
-  async function sha1Hash(str) {
-    var buffer = new TextEncoder().encode(str);
-    var hashBuffer = await crypto.subtle.digest('SHA-1', buffer);
-    var hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map(function(b) { return b.toString(16).padStart(2, '0'); }).join('').toUpperCase();
-  }
-
-  async function checkHIBP(password) {
-    try {
-      var hash = await sha1Hash(password);
-      var prefix = hash.substring(0, 5);
-      var suffix = hash.substring(5);
-      var response = await new Promise(function(resolve) {
-        chrome.runtime.sendMessage({ type: 'CHECK_HIBP', prefix: prefix, suffix: suffix }, function(resp) { resolve(resp); });
-      });
-      return response || { pwned: null, error: true };
-    } catch (e) {
-      return { pwned: null, error: true };
-    }
-  }
+  // No remote breach lookup: absence of a database cannot prove password safety.
+  async function checkHIBP() { return {pwned:null,count:0,error:false,offline:true}; }
 
   // ---- Tooltip rendering ----
   function getLevelColor(level) {
@@ -213,7 +194,7 @@
     var tooltip = document.createElement('div');
     tooltip.style.cssText = 'background:#111820;border:1px solid #1e2d3d;border-radius:12px;padding:16px;width:300px;box-shadow:0 8px 32px rgba(0,0,0,0.5);';
 
-    tooltip.innerHTML = buildTooltipHTML({ score: 0, level: 'none', entropy: 0, weaknesses: [], suggestions: [], pwned: false, pwnedCount: 0, checking: false });
+    tooltip.innerHTML = buildTooltipHTML({ score: 0, level: 'none', entropy: 0, weaknesses: [], suggestions: [], pwned: null, pwnedCount: 0, checking: false });
 
     wrapper.appendChild(tooltip);
     document.body.appendChild(wrapper);
@@ -261,7 +242,7 @@
     if (analysis.checking) {
       html += '<div style="display:flex;align-items:center;gap:6px;padding:8px 10px;background:#0a0e17;border:1px solid #1e2d3d;border-radius:6px;margin-bottom:10px;">';
       html += '<div style="width:12px;height:12px;border:2px solid #484f58;border-top-color:#00d4ff;border-radius:50%;animation:tl-spin 0.8s linear infinite;"></div>';
-      html += '<span style="color:#8b949e;font-size:11px;">Checking breach databases...</span>';
+      html += '<span style="color:#8b949e;font-size:11px;">Evaluating local password strength...</span>';
       html += '</div>';
     } else if (analysis.pwned) {
       html += '<div style="padding:8px 10px;background:rgba(255,59,92,0.1);border:1px solid rgba(255,59,92,0.3);border-radius:6px;margin-bottom:10px;">';
@@ -269,7 +250,7 @@
       html += '<div style="color:#ff6b7a;font-size:10px;margin-top:2px;">Seen ' + (analysis.pwnedCount || 0).toLocaleString() + ' times in data breaches</div>';
       html += '</div>';
     } else if (analysis.checked && analysis.pwned === null) {
-      html += '<div style="color:#ffb800;font-size:11px;margin-bottom:10px;">Could not check breach databases</div>';
+      html += '<div style="color:#ffb800;font-size:11px;margin-bottom:10px;">Breach status unknown (offline mode)</div>';
     } else if (analysis.checked && analysis.pwned === false) {
       html += '<div style="padding:8px 10px;background:rgba(0,255,136,0.1);border:1px solid rgba(0,255,136,0.3);border-radius:6px;margin-bottom:10px;">';
       html += '<div style="color:#00ff88;font-size:11px;font-weight:600;">Not found in known breaches</div>';
@@ -343,7 +324,7 @@
     var checkDiv = document.createElement('div');
     checkDiv.id = 'tl-hibp-checking';
     checkDiv.style.cssText = 'display:flex;align-items:center;gap:6px;padding:8px 10px;background:#0a0e17;border:1px solid #1e2d3d;border-radius:6px;margin-bottom:10px;';
-    checkDiv.innerHTML = '<div style="width:12px;height:12px;border:2px solid #484f58;border-top-color:#00d4ff;border-radius:50%;animation:tl-spin 0.8s linear infinite;"></div><span style="color:#8b949e;font-size:11px;">Checking breach databases...</span>';
+    checkDiv.innerHTML = '<div style="width:12px;height:12px;border:2px solid #484f58;border-top-color:#00d4ff;border-radius:50%;animation:tl-spin 0.8s linear infinite;"></div><span style="color:#8b949e;font-size:11px;">Evaluating local password strength...</span>';
     var existing = document.getElementById('tl-hibp-checking');
     if (!existing) {
       var firstSection = inner.children[2];
