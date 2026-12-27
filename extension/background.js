@@ -1,366 +1,424 @@
-// SHIVAX Background Service Worker - v3.1
-// Now with automatic, always-on per-navigation protection (ported from SecureBrowse):
-// auto risk scoring on every page load, per-tab badges, system notifications for
-// high-risk sites, dynamic tracker-blocking rules, and an IP/proxy check.
+// SHIVAX background service worker.
+// Automatic per-navigation URL scan, per-tab badge, optional backend enrichment,
+// and validated message handling. Page scripts can never call these actions.
+importScripts('engine/utils.js', 'engine/config.js', 'engine/scanner.js', 'api.js');
 
-importScripts('config.js', 'utils.js', 'ai-features.js', 'ai-model.js', 'local-ai.js', 'scanner.js', 'api.js', 'voice-core.js', 'voice-guard.js');
-
-// Create context menu on install
-chrome.runtime.onInstalled.addListener(function() {
-  chrome.contextMenus.create({ id: 'shivax-scan', title: 'Analyze with SHIVAX', contexts: ['link'] });
-  installBlockingRules();
-});
-chrome.runtime.onStartup.addListener(installBlockingRules);
-chrome.storage.onChanged.addListener(function(c) {
-  if (c.blockTrackers || c.httpsUpgrade) installBlockingRules();
-});
-
-// Handle context menu click
-chrome.contextMenus.onClicked.addListener(function(info, tab) {
-  if (info.menuItemId === 'shivax-scan' && info.linkUrl) {
-    chrome.storage.local.set({
-      pendingScan: { url: info.linkUrl, timestamp: Date.now() }
-    });
-    var popupUrl = chrome.runtime.getURL('popup.html') + '?scan=' + encodeURIComponent(info.linkUrl);
-    chrome.tabs.create({ url: popupUrl });
-  }
-});
-
-// Badge management (tabId optional — omit for the legacy popup-driven global badge)
-function setBadge(text, color, tabId) {
-  var opts = { text: text };
-  if (tabId) opts.tabId = tabId;
-  chrome.action.setBadgeText(opts);
-  var colorOpts = { color: color };
-  if (tabId) colorOpts.tabId = tabId;
-  chrome.action.setBadgeBackgroundColor(colorOpts);
-}
-
-function updateBadgeForScore(score, tabId) {
-  if (score >= 75) {
-    setBadge('\u2713', '#00ff88', tabId);
-  } else if (score >= 50) {
-    setBadge('!', '#ffb800', tabId);
-  } else {
-    setBadge('!', '#ff3b5c', tabId);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Automatic per-navigation risk analysis (mirrors SecureBrowse's analyzeTab)
-// ---------------------------------------------------------------------------
-var tabStates = {}; // tabId -> { url, riskResult, scanning, timestamp }
-
-function isInternalUrl(url) {
-  return !url || /^(chrome|chrome-extension|about|edge|brave|file|devtools):/.test(url);
-}
-
-function getAutoSettings() {
-  return new Promise(function(resolve) {
-    chrome.storage.local.get({ autoProtect: true, enableBackend: false }, resolve);
-  });
-}
-
-async function fetchBackendAnalysis(url) {
-  var data = await ShivaxAPI.analyzeURL(url);
-  return data.available ? data : null;
-}
-
-var navSerial = {};
-async function analyzeTabAuto(tabId,url,documentId){
-  const serial=(navSerial[tabId]||0)+1;navSerial[tabId]=serial;
-  if(isInternalUrl(url)){delete tabStates[tabId];chrome.action.setBadgeText({tabId,text:''});return;}
-  const guardNav=ShivaxGuard.onNavigation(tabId,url,documentId);
-  const settings=await getAutoSettings();
-  await guardNav;
-  if(navSerial[tabId]!==serial)return;
-  if(!settings.autoProtect){delete tabStates[tabId];chrome.action.setBadgeText({tabId,text:''});return;}
-  const urlAnalysis=ShivaxScanner.analyzeURL(url);
-  const state={url,documentId,urlAnalysis,pageAnalysis:null,backend:null,riskResult:ShivaxScanner.getWeightedScore(urlAnalysis,null,null),scanning:false,timestamp:Date.now()};
-  tabStates[tabId]=state;
-  updateBadgeForScore(state.riskResult.score,tabId);pushTabState(tabId);
-  await ShivaxGuard.verdict(tabId,url,documentId,state.riskResult,false);
-  if(navSerial[tabId]!==serial||tabStates[tabId]!==state)return;
-  if(settings.enableBackend){
-    const backend=await fetchBackendAnalysis(url);
-    if(navSerial[tabId]!==serial||tabStates[tabId]!==state||!backend)return;
-    state.backend=backend;state.riskResult=ShivaxScanner.getWeightedScore(urlAnalysis,state.pageAnalysis,backend);
-    updateBadgeForScore(state.riskResult.score,tabId);pushTabState(tabId);
-    await ShivaxGuard.verdict(tabId,url,documentId,state.riskResult,true);
-  }
-}
-chrome.tabs.onActivated.addListener(({tabId})=>{const s=tabStates[tabId];if(s)ShivaxGuard.verdict(tabId,s.url,s.documentId,s.riskResult,true).catch(()=>{});});
-chrome.webNavigation.onCompleted.addListener(details=>{
-  if(details.frameId!==0)return;
-  const s=tabStates[details.tabId];
-  if(s&&s.url===details.url&&(!s.documentId||s.documentId===details.documentId))ShivaxGuard.verdict(details.tabId,s.url,s.documentId,s.riskResult,true).catch(()=>{});
-});
-function pushTabState(tabId) {
-  var state = tabStates[tabId];
-  if (!state) return;
-  try {
-    chrome.tabs.sendMessage(tabId, { type: 'TAB_STATE_UPDATE', payload: state }).catch(function() {});
-  } catch (e) { /* content script may not be ready yet */ }
-}
-
-var notifiedTabs = {};
-function notifyIfHighRisk(tabId, url, riskResult) {
-  if (riskResult.score >= 40) return;
-  var key = tabId + '|' + url;
-  if (notifiedTabs[key]) return;
-  notifiedTabs[key] = true;
-  try {
-    var hostname = ShivaxUtils.extractDomain(url) || url;
-    chrome.notifications.create('tl-risk-' + tabId + '-' + Date.now(), {
-      type: 'basic',
-      iconUrl: 'icons/icon48.png',
-      title: '\u26A0 SHIVAX: Potential Risk',
-      message: hostname + ' has a local safety index of ' + riskResult.score + '/100. Use caution.',
-      priority: 2
-    });
-  } catch (e) { /* notifications may be unavailable */ }
-}
-
-chrome.webNavigation.onCommitted.addListener(function(details) {
-  if (details.frameId !== 0) return; // main frame only
-  if (details.transitionQualifiers && details.transitionQualifiers.indexOf('server_redirect') !== -1) {
-    chrome.storage.local.get({ tlEventLog: [] }, function(r) {
-      var log = r.tlEventLog;
-      log.unshift({ id: 'redir-' + Date.now(), timestamp: Date.now(), type: 'redirect', severity: 'low', action: 'warned', message: 'Server redirect detected on ' + details.url });
-      if (log.length > 100) log.length = 100;
-      chrome.storage.local.set({ tlEventLog: log });
-    });
-  }
-  analyzeTabAuto(details.tabId, details.url,details.documentId).catch(()=>{});
-});
-
-chrome.webNavigation.onErrorOccurred.addListener(function(details) {
-  if (details.frameId !== 0) return;
-  delete tabStates[details.tabId];
-  chrome.action.setBadgeText({ tabId: details.tabId, text: '' });
-});
-
-chrome.tabs.onRemoved.addListener(function(tabId) {
-  delete tabStates[tabId];
-  delete navSerial[tabId];
-  for(const k of Object.keys(notifiedTabs))if(k.startsWith(tabId+"|"))delete notifiedTabs[k];
-});
-
-// ---------------------------------------------------------------------------
-// Dynamic tracker-blocking + HTTP\u2192HTTPS upgrade rules (SecureBrowse parity)
-// ---------------------------------------------------------------------------
-var TL_BLOCKED_TRACKER_DOMAINS = [
-  'malicious-test.shivax.demo',
-  'malware-test.shivax.demo',
-  'evil-phishing.shivax.demo',
-  'google-analytics.com',
-  'doubleclick.net',
-  'scorecardresearch.com',
-  'quantserve.com',
-  'criteo.com',
-  'taboola.com',
-  'outbrain.com',
-  'hotjar.com'
+const tabStates = {};        // tabId -> state
+const notified = {};         // dedupe notifications
+const MAX_PAGE_STRING = 200;
+const ALLOWED_LEVELS = ['low', 'caution', 'high', 'critical'];
+const ALLOWED_KINDS = ['scan', 'replay'];
+const ALLOWED_INTENTS = [
+  'receive_money', 'claim_cashback', 'login', 'make_payment', 'reset_password',
+  'register_device', 'update_kyc', 'claim_prize', 'request_refund', 'uncertain', 'other'
 ];
 
-async function installBlockingRules() {
-  var rules = TL_BLOCKED_TRACKER_DOMAINS.map(function(domain, i) {
-    return {
-      id: i + 100,
-      priority: 1,
-      action: { type: 'block' },
-      condition: {
-        urlFilter: '||' + domain + '^',
-        resourceTypes: ['sub_frame', 'script', 'xmlhttprequest', 'image', 'other'],
-        domainType: 'thirdParty'
-      }
-    };
-  });
+function isInternalUrl(url) {
+  return !url || /^(chrome|chrome-extension|edge|about|brave|file|devtools|data|view-source|moz-extension):/i.test(url);
+}
 
-  var opts = await chrome.storage.local.get({ blockTrackers: false, httpsUpgrade: false });
-  if (!opts.blockTrackers) rules = [];
-  if (opts.httpsUpgrade) {
-    rules.push({ id: 99, priority: 2, action: { type: 'upgradeScheme' },
-      condition: { regexFilter: '^http://', resourceTypes: ['main_frame', 'sub_frame'] } });
-    // local network devices and single-label hosts stay on HTTP
-    rules.push({ id: 98, priority: 3, action: { type: 'allow' },
-      condition: { regexFilter: '^http://(localhost|127\\.|10\\.|192\\.168\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|[^/.:]+[:/])', resourceTypes: ['main_frame', 'sub_frame'] } });
+function isExtensionSender(sender) {
+  return !!(sender && sender.id === chrome.runtime.id);
+}
+
+function isExtensionPage(sender) {
+  if (!isExtensionSender(sender)) return false;
+  if (!sender.tab) return true;
+  // Our popup (or another SHIVAX page) opened in a normal tab is still our own UI.
+  // Content scripts run in web pages, so their sender.url is never chrome-extension://.
+  try { return !!sender.url && sender.url.indexOf(chrome.runtime.getURL('')) === 0; } catch (e) { return false; }
+}
+
+function getSettings() {
+  return new Promise(function (resolve) {
+    chrome.storage.local.get({
+      autoProtect: true,
+      showAlerts: true,
+      enableBackend: false,
+      language: 'en',
+      historyEnabled: false
+    }, resolve);
+  });
+}
+
+function setBadge(tabId, text, color) {
+  try {
+    chrome.action.setBadgeText({ tabId: tabId, text: text });
+    if (color) chrome.action.setBadgeBackgroundColor({ tabId: tabId, color: color });
+  } catch (e) {}
+}
+
+function updateBadgeForRisk(tabId, risk) {
+  if (!risk) { setBadge(tabId, '', '#000000'); return; }
+  const level = risk.level;
+  if (level === 'low') setBadge(tabId, '\u2713', '#0f9d76');
+  else if (level === 'caution') setBadge(tabId, '!', '#c8820f');
+  else if (level === 'high') setBadge(tabId, '!!', '#e0621f');
+  else setBadge(tabId, '\u2715', '#d9364a');
+}
+
+function pushTabState(tabId) {
+  const state = tabStates[tabId];
+  if (!state) return;
+  try {
+    const p = chrome.tabs.sendMessage(tabId, { type: 'TAB_STATE_UPDATE', payload: publicState(state) });
+    if (p && p.catch) p.catch(function () {});
+  } catch (e) { /* content script may not be ready */ }
+}
+
+function publicState(state) {
+  return {
+    tabId: state.tabId,
+    url: state.url,
+    domain: state.domain,
+    risk: state.risk,
+    scanning: state.scanning,
+    backendStatus: state.backendStatus,
+    updatedAt: state.updatedAt
+  };
+}
+
+function notifyIfRisky(tabId, url, risk, domain, language) {
+  if (!risk || (risk.level !== 'high' && risk.level !== 'critical')) return;
+  const key = tabId + '|' + url + '|' + risk.level;
+  if (notified[key]) return;
+  notified[key] = true;
+  try {
+    const ne = language === 'ne';
+    const title = ne ? 'SHIVAX: \u092e\u093e\u0930\u094d\u0915\u093e \u0909\u091a\u094d\u091a \u091c\u094b\u0916\u093f\u092e' : 'SHIVAX: High risk website';
+    const message = ne
+      ? (domain || url) + ' \u0915\u094b \u091c\u094b\u0916\u093f\u092e \u0938\u094d\u0915\u094b\u0930 ' + risk.score + '/100 \u0939\u094b\u0964 \u092a\u0947\u091c \u0916\u094b\u0932\u0947\u0930 \u0939\u0947\u0930\u094d\u0928\u0941\u0939\u094b\u0938\u094d\u0964'
+      : (domain || url) + ' has a risk score of ' + risk.score + '/100. Open the page to review before you type anything.';
+    chrome.notifications.create('shivax-risk-' + tabId + '-' + Date.now(), {
+      type: 'basic',
+      iconUrl: 'icons/icon128.png',
+      title: title,
+      message: message,
+      priority: 2
+    }, function () {});
+  } catch (e) {}
+}
+
+function buildRiskForTab(state) {
+  const pageSummary = state.pageSummary || null;
+  const input = {
+    url: state.url,
+    urlAnalysis: state.urlAnalysis,
+    pageAnalysis: pageSummary ? pageSummary.pageAnalysis : null,
+    manipulation: pageSummary ? pageSummary.manipulation : null,
+    intent: pageSummary ? pageSummary.intent : null,
+    ai: pageSummary ? pageSummary.ai : null,
+    backend: state.backendData || null
+  };
+  return SHIVAXScanner.getRiskScore(input);
+}
+
+async function analyzeTab(tabId, url) {
+  if (isInternalUrl(url)) {
+    delete tabStates[tabId];
+    setBadge(tabId, '', '#000000');
+    return;
+  }
+  const settings = await getSettings();
+  if (!settings.autoProtect) {
+    delete tabStates[tabId];
+    setBadge(tabId, '', '#000000');
+    return;
   }
 
-  try {
-    var existing = await chrome.declarativeNetRequest.getDynamicRules();
-    await chrome.declarativeNetRequest.updateDynamicRules({
-      removeRuleIds: existing.map(function(r) { return r.id; }),
-      addRules: rules
-    });
-  } catch (e) {
-    console.warn('[SHIVAX] Could not install blocking rules:', e);
+  const urlAnalysis = SHIVAXScanner.analyzeURL(url);
+  const state = {
+    tabId: tabId,
+    url: url,
+    domain: SHIVAXUtils.extractDomain(url) || '',
+    urlAnalysis: urlAnalysis,
+    pageSummary: null,
+    backendData: null,
+    backendStatus: { enabled: !!settings.enableBackend, available: null, reason: null },
+    risk: null,
+    scanning: true,
+    updatedAt: Date.now()
+  };
+  tabStates[tabId] = state;
+  setBadge(tabId, '\u2026', '#3b6cf6');
+
+  state.risk = buildRiskForTab(state);
+  state.scanning = false;
+  state.updatedAt = Date.now();
+  updateBadgeForRisk(tabId, state.risk);
+  pushTabState(tabId);
+  notifyIfRisky(tabId, url, state.risk, state.domain, settings.language);
+
+  if (settings.enableBackend) {
+    let backend = null;
+    try {
+      backend = await SHIVAXAPI.analyzeURL(url);
+    } catch (e) {
+      backend = { available: false, reason: 'Backend request failed' };
+    }
+    const current = tabStates[tabId];
+    if (!current || current.url !== url) return;
+    if (backend && backend.available) {
+      current.backendData = backend;
+      current.backendStatus = { enabled: true, available: true, reason: null };
+    } else {
+      current.backendData = null;
+      current.backendStatus = { enabled: true, available: false, reason: (backend && (backend.reason || backend.error)) || 'Backend not reachable' };
+    }
+    current.risk = buildRiskForTab(current);
+    current.updatedAt = Date.now();
+    updateBadgeForRisk(tabId, current.risk);
+    pushTabState(tabId);
+    const latest = await getSettings();
+    notifyIfRisky(tabId, url, current.risk, current.domain, latest.language);
   }
 }
 
-// Handle messages
-chrome.runtime.onMessage.addListener(function(message, sender, sendResponse) {
-  if (message.type === 'GET_TAB_INFO') {
-    chrome.tabs.query({ active: true, currentWindow: true }, function(tabs) {
-      if (tabs && tabs[0]) {
-        sendResponse({
-          success: true,
-          tab: { url: tabs[0].url, title: tabs[0].title, id: tabs[0].id }
+function clampStr(v, max) {
+  return typeof v === 'string' ? v.slice(0, max) : '';
+}
+function clampNum(v, min, max, fallback) {
+  const n = Number(v);
+  if (!isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+function clampArr(v, max) {
+  return Array.isArray(v) ? v.slice(0, max) : [];
+}
+
+// Validate the page summary sent by our own content script. Page data is untrusted input.
+function sanitizePageSummary(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  const p = payload.pageAnalysis && typeof payload.pageAnalysis === 'object' ? payload.pageAnalysis : {};
+  const pageAnalysis = {
+    supported: true,
+    title: clampStr(p.title, 200),
+    hasPasswordField: !!p.hasPasswordField,
+    hasEmailField: !!p.hasEmailField,
+    hasPaymentField: !!p.hasPaymentField,
+    hasLoginForm: !!p.hasLoginForm,
+    formCount: clampNum(p.formCount, 0, 500, 0),
+    hiddenIframes: clampArr(p.hiddenIframes, 10).map(function (x) { return { src: clampStr(x && x.src, 200) }; }),
+    obfuscatedJS: clampArr(p.obfuscatedJS, 10).map(function (x) { return clampStr(x, 80); }),
+    externalFormActions: clampArr(p.externalFormActions, 10).map(function (x) { return { action: clampStr(x && x.action, 200), target: clampStr(x && x.target, 200), method: clampStr(x && x.method, 10) }; }),
+    clipboardHijack: !!p.clipboardHijack,
+    cryptoMiners: clampArr(p.cryptoMiners, 10).map(function (x) { return clampStr(x, 50); }),
+    dataExfil: clampArr(p.dataExfil, 10).map(function (x) { return clampStr(x, 50); }),
+    fakeSecurityBadges: clampArr(p.fakeSecurityBadges, 10).map(function (x) { return clampStr(x, 60); }),
+    overlayElements: clampNum(p.overlayElements, 0, 1000, 0),
+    baseTagHijack: !!p.baseTagHijack,
+    suspiciousRedirects: clampArr(p.suspiciousRedirects, 10).map(function (x) { return { type: clampStr(x && x.type, 30), target: clampStr(x && x.target, 200), targetHost: clampStr(x && x.targetHost, 200) }; }),
+    cryptoWalletRequests: clampArr(p.cryptoWalletRequests, 10).map(function (x) { return clampStr(x, 80); }),
+    keypressLoggers: clampNum(p.keypressLoggers, 0, 10000, 0),
+    brandMismatch: p.brandMismatch && typeof p.brandMismatch === 'object' ? {
+      type: clampStr(p.brandMismatch.type, 40),
+      brand: clampStr(p.brandMismatch.brand, 80),
+      domain: clampStr(p.brandMismatch.domain, 200),
+      severity: clampStr(p.brandMismatch.severity, 20),
+      message: clampStr(p.brandMismatch.message, 300),
+      messageNe: clampStr(p.brandMismatch.messageNe, 400)
+    } : null
+  };
+
+  const m = payload.manipulation && typeof payload.manipulation === 'object' ? payload.manipulation : null;
+  const manipulation = m ? {
+    score: clampNum(m.score, 0, 30, 0),
+    categories: clampArr(m.categories, 12).map(function (c) {
+      return {
+        id: clampStr(c && c.id, 50),
+        label: clampStr(c && c.label, 80),
+        labelNe: clampStr(c && c.labelNe, 120),
+        weight: clampNum(c && c.weight, 0, 10, 0),
+        explanationEn: clampStr(c && c.explanationEn, 300)
+      };
+    })
+  } : null;
+
+  const it = payload.intent && typeof payload.intent === 'object' ? payload.intent : null;
+  const intent = it ? {
+    riskIndicators: clampArr(it.riskIndicators, 10).map(function (r) {
+      return {
+        id: clampStr(r && r.id, 50),
+        points: clampNum(r && r.points, 0, 50, 0),
+        label: clampStr(r && r.label, 160),
+        labelNe: clampStr(r && r.labelNe, 200),
+        explanation: clampStr(r && r.explanation, 400)
+      };
+    }),
+    authorization: it.authorization && typeof it.authorization === 'object' ? {
+      verdict: ['ok', 'unclear', 'caution', 'high', 'critical'].indexOf(it.authorization.verdict) !== -1 ? it.authorization.verdict : 'unclear',
+      serious: !!it.authorization.serious,
+      established: !!it.authorization.established,
+      otpEstablished: !!it.authorization.otpEstablished
+    } : null
+  } : null;
+
+  const a = payload.ai && typeof payload.ai === 'object' ? payload.ai : null;
+  const ai = a ? {
+    available: !!a.available,
+    probability: clampNum(a.probability, 0, 1, 0),
+    label: clampStr(a.label, 30),
+    modelVersion: clampStr(a.modelVersion, 20)
+  } : null;
+
+  return { pageAnalysis: pageAnalysis, manipulation: manipulation, intent: intent, ai: ai };
+}
+
+// ---- Message router ----
+chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
+  if (!message || typeof message !== 'object' || typeof message.type !== 'string') return false;
+  if (!isExtensionSender(sender)) {
+    sendResponse({ success: false, error: 'Unauthorized sender' });
+    return false;
+  }
+
+  switch (message.type) {
+    case 'GET_TAB_INFO': {
+      if (!isExtensionPage(sender)) { sendResponse({ success: false, error: 'Forbidden' }); return false; }
+      const reply = function (tab) {
+        if (tab && tab.url) {
+          sendResponse({ success: true, tab: { url: tab.url, title: tab.title, id: tab.id } });
+        } else {
+          sendResponse({ success: false, error: 'No active tab' });
+        }
+      };
+      // Toolbar popup: sender.tab is undefined, so use the active tab of the current window.
+      // Host permissions make the URL available for http(s) tabs; restricted pages arrive without a URL.
+      if (!sender.tab) {
+        chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+          reply(tabs && tabs[0] ? tabs[0] : null);
         });
-      } else {
-        sendResponse({ success: false, error: 'No active tab' });
+        return true;
       }
-    });
-    return true;
-  }
-
-  if (message.type === 'ANALYZE_PAGE_IN_TAB') {
-    chrome.tabs.sendMessage(message.tabId, { type: 'ANALYZE_PAGE' }, function(response) {
-      if (chrome.runtime.lastError) {
-        sendResponse({ success: false, error: chrome.runtime.lastError.message });
-      } else {
-        sendResponse(response);
-      }
-    });
-    return true;
-  }
-
-  if (message.type === 'UPDATE_BADGE') {
-    updateBadgeForScore(message.score);
-    sendResponse({ success: true });
-    return true;
-  }
-
-  if(message.type==='INJECT_WARNING'){
-    if(sender.url!==chrome.runtime.getURL('popup.html')&&!sender.url?.startsWith(chrome.runtime.getURL('popup.html')+'?')){sendResponse({success:false});return;}
-    const state=tabStates[message.tabId];
-    if(!state||state.url!==message.url){sendResponse({success:false});return;}
-    ShivaxGuard.verdict(message.tabId,state.url,state.documentId,{score:Number(message.score),reasons:message.reasons||[]},false).then(()=>sendResponse({success:true})).catch(()=>sendResponse({success:false}));
-    return true;
-  }
-
-  if(message.type==='SHIVAX_VOICE_PAGE'){
-    const state=sender.tab&&tabStates[sender.tab.id];
-    if(!state||sender.frameId!==0||state.url!==sender.url||state.documentId&&state.documentId!==sender.documentId){sendResponse({ok:false});return;}
-    const p=message.signals||{};
-    // Accept only bounded metadata and never trust arbitrary page strings for speech.
-    state.pageAnalysis={hasPasswordField:!!p.hasPasswordField,hasPaymentField:!!p.hasPaymentField,
-      sensitiveFieldTypes:(Array.isArray(p.sensitiveFieldTypes)?p.sensitiveFieldTypes:[]).filter(x=>['otp','password','payment','identity','contact','address'].includes(x)),
-      externalFormActions:Array.isArray(p.externalFormActions)?p.externalFormActions.slice(0,24).map(()=>({external:true})):[],
-      urgencyLanguage:Array.isArray(p.urgencyLanguage)?p.urgencyLanguage.slice(0,6).map(()=>true):[],
-      downloadPrompts:Array.isArray(p.downloadPrompts)?p.downloadPrompts.slice(0,4).map(()=>true):[],
-      brandMismatch:p.brandMismatch?{brand:'possible lookalike'}:null};
-    state.riskResult=ShivaxScanner.getWeightedScore(state.urlAnalysis,state.pageAnalysis,state.backend);
-    updateBadgeForScore(state.riskResult.score,sender.tab.id);pushTabState(sender.tab.id);
-    ShivaxGuard.verdict(sender.tab.id,state.url,state.documentId,state.riskResult,true).then(()=>sendResponse({ok:true})).catch(()=>sendResponse({ok:false}));
-    return true;
-  }
-
-  if(message.type==='SHIVAX_VOICE_SUMMARY'){
-    if(!sender.url?.startsWith(chrome.runtime.getURL('popup.html'))){sendResponse({ok:false});return;}
-    chrome.tabs.query({active:true,currentWindow:true}).then(async tabs=>{
-      const tab=tabs[0];if(!tab||!ShivaxVoice.safeUrl(tab.url))return sendResponse({ok:false});
-      const state=tabStates[tab.id]||{url:tab.url,riskResult:ShivaxScanner.getWeightedScore(ShivaxScanner.analyzeURL(tab.url),null,null)};
-      const settings=await ShivaxGuard.settings();
-      const spoken=await ShivaxGuard.speak(tab.id,ShivaxVoice.summary(state.url,state.riskResult,settings.voiceLanguage),settings.voiceLanguage,true);
-      sendResponse({ok:true,spoken});
-    }).catch(()=>sendResponse({ok:false}));return true;
-  }
-
-  if (message.type === 'SAVE_SCAN_RESULT') {
-    chrome.storage.local.get({ scanHistory: [] }, function(result) {
-      var history = result.scanHistory;
-      history.unshift(message.data);
-      if (history.length > 50) history.length = 50;
-      chrome.storage.local.set({ scanHistory: history });
-      sendResponse({ success: true });
-    });
-    return true;
-  }
-
-  if (message.type === 'GET_SCAN_HISTORY') {
-    chrome.storage.local.get({ scanHistory: [] }, function(result) {
-      sendResponse({ success: true, history: result.scanHistory });
-    });
-    return true;
-  }
-
-  if (message.type === 'CLEAR_HISTORY') {
-    chrome.storage.local.set({ scanHistory: [] });
-    sendResponse({ success: true });
-    return true;
-  }
-
-  // ---- Deepfake scan forwarding ----
-  if (message.type === 'SCAN_DEEPFAKE_IN_TAB') {
-    chrome.tabs.sendMessage(message.tabId, { type: 'SCAN_DEEPFAKE' }, function(response) {
-      if (chrome.runtime.lastError) {
-        sendResponse({ success: false, error: chrome.runtime.lastError.message });
-      } else {
-        sendResponse(response);
-      }
-    });
-    return true;
-  }
-
-  // ---- Password analysis forwarding ----
-  if (message.type === 'ANALYZE_PASSWORDS_IN_TAB') {
-    chrome.tabs.sendMessage(message.tabId, { type: 'ANALYZE_PASSWORDS' }, function(response) {
-      if (chrome.runtime.lastError) {
-        sendResponse({ success: false, error: chrome.runtime.lastError.message });
-      } else {
-        sendResponse(response);
-      }
-    });
-    return true;
-  }
-
-  // ---- Automatic per-tab risk state (requested by monitors.js and popup.js) ----
-  if (message.type === 'GET_TAB_STATE') {
-    var reqTabId = message.tabId || (sender.tab && sender.tab.id);
-    sendResponse(reqTabId ? (tabStates[reqTabId] || null) : null);
-    return true;
-  }
-
-  // ---- Security events reported by monitors.js (clipboard, permission, script, etc.) ----
-  if (message.type === 'CONTENT_SECURITY_EVENT') {
-    var evt = message.payload && message.payload.event;
-    if (evt) {
-      chrome.storage.local.get({ tlEventLog: [] }, function(r) {
-        var log = r.tlEventLog;
-        log.unshift(evt);
-        if (log.length > 100) log.length = 100;
-        chrome.storage.local.set({ tlEventLog: log });
+      // SHIVAX page opened in a normal tab: the active tab is that extension page, and its URL
+      // is hidden without the "tabs" permission. Use the most recently used web page instead.
+      chrome.tabs.query({ currentWindow: true }, function (all) {
+        const pages = (all || []).filter(function (t) { return /^https?:/i.test(t.url || ''); });
+        pages.sort(function (a, b) { return (b.lastAccessed || 0) - (a.lastAccessed || 0); });
+        reply(pages[0] || null);
       });
-          }
-    sendResponse({ success: true });
-    return true;
+      return true;
+    }
+
+    case 'ANALYZE_PAGE_IN_TAB': {
+      if (!isExtensionPage(sender)) { sendResponse({ success: false, error: 'Forbidden' }); return false; }
+      const tabId = Number(message.tabId);
+      if (!Number.isInteger(tabId)) { sendResponse({ success: false, error: 'Invalid tab' }); return false; }
+      chrome.tabs.sendMessage(tabId, { type: 'ANALYZE_PAGE' }, function (response) {
+        if (chrome.runtime.lastError) sendResponse({ success: false, error: chrome.runtime.lastError.message });
+        else sendResponse(response || { success: false, error: 'No response' });
+      });
+      return true;
+    }
+
+    case 'REQUEST_OPEN_REPLAY': {
+      if (!isExtensionPage(sender)) { sendResponse({ success: false, error: 'Forbidden' }); return false; }
+      const tabId = Number(message.tabId);
+      if (!Number.isInteger(tabId)) { sendResponse({ success: false, error: 'Invalid tab' }); return false; }
+      chrome.tabs.sendMessage(tabId, { type: 'SHIVAX_OPEN_REPLAY' }, function (response) {
+        if (chrome.runtime.lastError) sendResponse({ success: false, error: chrome.runtime.lastError.message });
+        else sendResponse(response || { success: true });
+      });
+      return true;
+    }
+
+    case 'GET_TAB_STATE': {
+      let tabId;
+      if (sender.tab) tabId = sender.tab.id;
+      else if (isExtensionPage(sender)) tabId = Number(message.tabId);
+      if (!Number.isInteger(tabId)) { sendResponse(null); return false; }
+      const st = tabStates[tabId];
+      sendResponse(st ? publicState(st) : null);
+      return false;
+    }
+
+    case 'PAGE_CONTEXT_SCAN': {
+      if (!sender.tab) { sendResponse({ success: false, error: 'Forbidden' }); return false; }
+      const tabId = sender.tab.id;
+      const state = tabStates[tabId];
+      if (!state) { sendResponse({ success: false, error: 'Tab not tracked' }); return false; }
+      const summary = sanitizePageSummary(message.payload);
+      if (!summary) { sendResponse({ success: false, error: 'Invalid payload' }); return false; }
+      state.pageSummary = summary;
+      state.risk = buildRiskForTab(state);
+      state.updatedAt = Date.now();
+      updateBadgeForRisk(tabId, state.risk);
+      pushTabState(tabId);
+      getSettings().then(function (settings) {
+        notifyIfRisky(tabId, state.url, state.risk, state.domain, settings.language);
+      });
+      sendResponse({ success: true, risk: state.risk });
+      return false;
+    }
+
+    case 'SAVE_HISTORY': {
+      const d = message.data && typeof message.data === 'object' ? message.data : null;
+      if (!d) { sendResponse({ success: false, error: 'Invalid entry' }); return false; }
+      const entry = {
+        domain: clampStr(d.domain, 200).replace(/[^a-z0-9.\-:\[\]]/gi, ''),
+        score: clampNum(d.score, 0, 100, 0),
+        level: ALLOWED_LEVELS.indexOf(d.level) !== -1 ? d.level : 'low',
+        intentId: ALLOWED_INTENTS.indexOf(d.intentId) !== -1 ? d.intentId : 'uncertain',
+        kind: ALLOWED_KINDS.indexOf(d.kind) !== -1 ? d.kind : 'scan',
+        timestamp: Date.now()
+      };
+      if (sender.tab && sender.tab.url) {
+        const senderDomain = SHIVAXUtils.extractDomain(sender.tab.url);
+        if (senderDomain && entry.domain !== senderDomain) entry.domain = senderDomain;
+      }
+      chrome.storage.local.get({ historyEnabled: false, history: [] }, function (r) {
+        if (!r.historyEnabled) { sendResponse({ success: true, saved: false, reason: 'History is off (opt-in)' }); return; }
+        const history = Array.isArray(r.history) ? r.history : [];
+        history.unshift(entry);
+        if (history.length > SHIVAXConfig.LIMITS.maxHistory) history.length = SHIVAXConfig.LIMITS.maxHistory;
+        chrome.storage.local.set({ history: history }, function () { sendResponse({ success: true, saved: true }); });
+      });
+      return true;
+    }
+
+    case 'GET_HISTORY': {
+      if (!isExtensionPage(sender)) { sendResponse({ success: false, error: 'Forbidden' }); return false; }
+      chrome.storage.local.get({ history: [], historyEnabled: false }, function (r) {
+        sendResponse({ success: true, history: Array.isArray(r.history) ? r.history : [], enabled: !!r.historyEnabled });
+      });
+      return true;
+    }
+
+    case 'CLEAR_HISTORY': {
+      if (!isExtensionPage(sender)) { sendResponse({ success: false, error: 'Forbidden' }); return false; }
+      chrome.storage.local.set({ history: [] }, function () { sendResponse({ success: true }); });
+      return true;
+    }
+
+    default:
+      return false;
   }
-
-  if (message.type === 'GET_EVENT_LOG') {
-    chrome.storage.local.get({ tlEventLog: [] }, function(r) { sendResponse(r.tlEventLog); });
-    return true;
-  }
-
-  if (message.type === 'CLEAR_EVENT_LOG') {
-    chrome.storage.local.set({ tlEventLog: [] }, function() { sendResponse({ success: true }); });
-    return true;
-  }
-
-
 });
 
-// Bounded, metadata-only learning log serialized in the service worker.
-let replayQueue=Promise.resolve();
-chrome.runtime.onMessage.addListener((message,sender,reply)=>{
-  if(message.type!=='SHIVAX_REPLAY_LOG'||!sender.tab)return;
-  const r=message.record||{};
-  replayQueue=replayQueue.catch(()=>{}).then(async()=>{
-    let destination='Unknown';try{destination=new URL(r.destination).origin;}catch{}
-    const types=(Array.isArray(r.types)?r.types:[]).filter(t=>['otp','password','payment','identity','contact','address'].includes(t));
-    const {shivaxReplayHistory=[]}=await chrome.storage.local.get('shivaxReplayHistory');
-    await chrome.storage.local.set({shivaxReplayHistory:[{timestamp:Date.now(),destination,types,score:Math.max(0,Math.min(100,Number(r.score)||0)),decision:r.decision==='continued'?'continued':'cancelled'},...shivaxReplayHistory].slice(0,50)});
-    reply({ok:true});
-  }).catch(()=>reply({ok:false}));
-  return true;
+// ---- Automatic navigation scan ----
+chrome.webNavigation.onCommitted.addListener(function (details) {
+  if (details.frameId !== 0) return;
+  analyzeTab(details.tabId, details.url);
+});
+
+chrome.webNavigation.onErrorOccurred.addListener(function (details) {
+  if (details.frameId !== 0) return;
+  delete tabStates[details.tabId];
+  setBadge(details.tabId, '', '#000000');
+});
+
+chrome.tabs.onRemoved.addListener(function (tabId) {
+  delete tabStates[tabId];
+});
+
+chrome.storage.onChanged.addListener(function (changes) {
+  if (changes.autoProtect || changes.enableBackend) {
+    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+      if (tabs && tabs[0] && !isInternalUrl(tabs[0].url)) analyzeTab(tabs[0].id, tabs[0].url);
+    });
+  }
+});
+
+chrome.runtime.onInstalled.addListener(function () {
+  // Defaults are read lazily; nothing to install.
 });

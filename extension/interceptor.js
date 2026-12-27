@@ -1,91 +1,370 @@
-(() => {
-  let enabled=true, intercepted=0, active=null;
-  const approvals=new WeakMap();
-  chrome.storage.local.get({interceptEnabled:true},r=>enabled=r.interceptEnabled);
-  chrome.storage.onChanged.addListener(c=>{if(c.interceptEnabled) enabled=c.interceptEnabled.newValue;});
-  function inspect(form,submitter) {
-    const action=submitter?.getAttribute('formaction') ?? form.getAttribute('action') ?? location.href;
-    const method=(submitter?.getAttribute('formmethod') ?? form.getAttribute('method') ?? 'GET').toUpperCase();
-    let target;
-    try {target=new URL(action || location.href,document.baseURI).href;} catch {target='invalid:';}
-    const fields=Array.from(form.elements).filter(el=>['INPUT','TEXTAREA','SELECT'].includes(el.tagName)&&!el.matches(':disabled')&&el.name&&!['hidden','button','submit','reset','image'].includes(el.type)).map(el=>{
-      const text=[el.name,el.id,el.placeholder,el.getAttribute('aria-label'),...Array.from(el.labels||[],l=>l.textContent)].filter(Boolean).join(' ');
-      return {el,type:ShivaxReplay.classify({type:el.type,text,autocomplete:el.autocomplete})};
-    }).filter(x=>x.type);
-    const signals=[];
-    try{if(ShivaxScanner.analyzeURL(target).lookalikes?.length)signals.push('lookalike');}catch{}
-    const title=document.title.toLowerCase();
-    const host=location.hostname.toLowerCase();
-    for(const brand of Object.values(ShivaxConfig.BRANDS||{})){
-      if(brand.keywords.some(k=>ShivaxUtils.hasWord(title,k))&&!brand.domains.some(d=>host===d||host.endsWith('.'+d))){signals.push('brand');break;}
-    }
-    const msg=(form.textContent||'').slice(0,5000).toLowerCase();
-    if(/urgent|act now|account suspended|verify immediately|तुरुन्त|खाता बन्द/.test(msg))signals.push('urgency');
-    const result=ShivaxReplay.evaluate(location.href,target,method,fields.map(x=>x.type),signals);
-    try{
-      const localAI=ShivaxAI.predict(ShivaxScanner.analyzeURL(location.href),null,{types:result.types,external:result.external,secure:result.secure,lookalike:signals.includes('lookalike'),brandMismatch:signals.includes('brand'),urgency:signals.includes('urgency')});
-      result.localAI=localAI;
-      if(localAI.phishing.score>=70 && result.types.length){
-        result.shouldPause=true;
-        result.score=Math.max(result.score,Math.round(localAI.phishing.score*0.65));
-        result.reasons.push({points:0,en:'Local AI: suspicious pattern index '+localAI.phishing.score+'/100 (advisory)',ne:'स्थानीय AI: शंकास्पद संकेत '+localAI.phishing.score+'/१०० (अनुमान)'});
-      }
-    }catch{}
-    return {form,submitter,target,method,fields,result,signature:JSON.stringify([target,method,fields.map(x=>x.type),signals])};
+// SHIVAX before-you-type protection and submit-time review (second layer).
+// - Uses event delegation only (focusin + submit), so it also covers forms added later.
+// - Reads field metadata only. It never reads input values.
+// - Approval tokens are single-use and bound to the exact destination and field set.
+// - Unsupported submission paths are documented in docs/LIMITATIONS.md
+//   (fetch/XHR, sendBeacon, WebSocket, form.submit(), shadow DOM forms, iframes).
+(function () {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (typeof chrome === 'undefined' || !chrome.runtime) return;
+  if (typeof SHIVAXInterventionUI === 'undefined' || typeof SHIVAXIntentRules === 'undefined') return;
+
+  const runtime = (typeof globalThis !== 'undefined' ? globalThis : window).SHIVAXRuntime = (typeof globalThis !== 'undefined' ? globalThis : window).SHIVAXRuntime || {};
+  if (!runtime.settings) {
+    runtime.settings = {
+      autoProtect: true, showAlerts: true, intentFirewallEnabled: true, beforeTypeProtection: true,
+      submitReviewEnabled: true, language: 'en', voiceMuted: false, voiceMode: 'warning-only', voiceSiteSummary: false
+    };
   }
-  function log(info,decision) {
-    // No field values, request body, path, query, or fragment saved.
-    let destination='Unknown';try{destination=new URL(info.target).origin;}catch{}
-    chrome.runtime.sendMessage({type:'SHIVAX_REPLAY_LOG',record:{destination,types:info.result.types,score:info.result.score,decision}}).catch(()=>{});
+
+  let lockedField = null;
+  const reviewedFields = new WeakSet();
+  const approvals = new Map(); // form -> { destinationKey, fieldsKey, expiresAt }
+  let modalOpen = false;
+  let lastFocusInAt = 0;
+
+  function loadSettings() {
+    try {
+      chrome.storage.local.get({
+        intentFirewallEnabled: true,
+        beforeTypeProtection: true,
+        submitReviewEnabled: true,
+        language: 'en',
+        voiceMuted: false,
+        voiceMode: 'warning-only',
+        voiceSiteSummary: false
+      }, function (r) {
+        Object.assign(runtime.settings, r);
+      });
+    } catch (e) {}
   }
-  function show(info) {
-    if(active)active.close();
-    const {form,submitter,result,fields,method}=info;
-    const previous=document.activeElement;
-    const changed=fields.map(({el})=>{const style=el.style;const old=[style.getPropertyValue('outline'),style.getPropertyPriority('outline'),style.getPropertyValue('outline-offset'),style.getPropertyPriority('outline-offset')];style.setProperty('outline','3px solid #ff625f','important');style.setProperty('outline-offset','3px','important');return {el,old};});
-    const host=document.createElement('div');host.style.cssText='all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important';
-    const shadow=host.attachShadow({mode:'closed'});
-    const style=document.createElement('style');style.textContent=':host{font-family:system-ui,sans-serif} section{box-sizing:border-box;position:absolute;right:16px;top:16px;width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:#101a28;color:#f2f6ff;border:1px solid #526179;border-radius:16px;box-shadow:0 12px 60px #0009;padding:20px;pointer-events:auto;font:14px/1.5 system-ui} h2{font-size:21px;margin:0 0 8px} p,ol{margin:10px 0} .risk{color:#ffab91;font-weight:700} .dest{overflow-wrap:anywhere;background:#1b293b;padding:10px;border-radius:8px} button{font:inherit;cursor:pointer;border:1px solid #677894;border-radius:8px;padding:9px 12px;margin:4px;color:white;background:#22344c} button.primary{background:#136d55;border-color:#36b995} button:focus-visible{outline:3px solid white} h3{font-size:14px;margin-bottom:4px}';
-    const panel=document.createElement('section');panel.setAttribute('role','dialog');panel.setAttribute('aria-label','SHIVAX Scam Replay');
-    const add=(tag,txt,cls)=>{const el=document.createElement(tag);el.textContent=txt;if(cls)el.className=cls;panel.append(el);return el;};
-    add('h2','SHIVAX • Scam Replay');add('p','Submission paused / फारम रोकिएको छ','risk');
-    add('p','Risk indicators: '+result.score+'/100 • heuristic, not proof');
-    add('h3','1. Requested data / मागिएको विवरण');
-    add('p',result.types.map(t=>ShivaxReplay.labels[t].join(' / ')).join(' · ')||'Form metadata only');
-    add('h3','2. Declared destination / घोषित गन्तव्य');add('p',method+' '+result.destination,'dest');
-    add('h3','3. Why we paused / किन रोकियो');
-    result.reasons.forEach(r=>add('p',(r.points?'+'+r.points+' — ':'')+r.en+' / '+r.ne));
-    if(result.localAI) add('p','Local AI phishing index: '+result.localAI.phishing.score+'/100 (estimate, not a confirmed threat) / स्थानीय AI को अनुमान, निश्चित खतरा होइन');
-    add('h3','4. Safer next step / सुरक्षित विकल्प');
-    const advice='Cancel and open the official app or website independently. Never share an OTP with another person.';
-    const nepali='रद्द गर्नुहोस् र आधिकारिक एप वा वेबसाइट आफैं खोल्नुहोस्। ओटीपी अरूलाई नदिनुहोस्।';
-    add('p',advice+' / '+nepali);add('p','The declared destination may differ from requests made by page scripts.');
-    function btn(txt,fn,primary=false){const b=add('button',txt,primary?'primary':'');b.type='button';b.addEventListener('click',fn);return b;}
-    function close(){host.remove();changed.forEach(({el,old})=>{el.style.setProperty('outline',old[0],old[1]);el.style.setProperty('outline-offset',old[2],old[3]);});active=null;}
-    const cancel=btn('Cancel / रद्द',()=>{log(info,'cancelled');close();previous?.focus();},true);
-    btn('Show fields / विवरण देखाउनुहोस्',()=>fields[0]?.el.scrollIntoView({block:'center',behavior:'smooth'}));
-    btn('🔊 English',()=>speak('Submission paused. '+result.reasons.map(r=>r.en).join('. ')+'. '+advice,'en-US'));btn('🔊 नेपाली',()=>speak('फारम रोकिएको छ। '+result.reasons.map(r=>r.ne).join('। ')+'। '+nepali,'ne-NP'));
-    btn('Proceed anyway / जारी राख्नुहोस्',()=>{
-      if(!form.isConnected)return close();
-      const current=inspect(form,submitter);
-      if(current.signature!==info.signature){close();show(current);return;}
-      log(info,'continued');close();approvals.set(form,info.signature);
-      try{HTMLFormElement.prototype.requestSubmit.call(form,submitter?.form===form?submitter:undefined);}finally{approvals.delete(form);}
+  loadSettings();
+  chrome.storage.onChanged.addListener(function (changes) {
+    Object.keys(runtime.settings).forEach(function (k) {
+      if (changes[k]) runtime.settings[k] = changes[k].newValue;
     });
-    panel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();cancel.click();}});
-    shadow.append(style,panel);document.documentElement.append(host);active={close};cancel.focus();
-  }
-  function speak(text,lang){ try{const u=new SpeechSynthesisUtterance(text);u.lang=lang;const voice=speechSynthesis.getVoices().find(v=>v.localService&&v.lang.toLowerCase().startsWith(lang.slice(0,2)));if(!voice)return;u.voice=voice;speechSynthesis.cancel();speechSynthesis.speak(u);}catch{} }
-  // Delegated capture works with dynamically inserted forms without a DOM observer.
-  window.addEventListener('submit',e=>{
-    if(!enabled||!(e.target instanceof HTMLFormElement))return;
-    const info=inspect(e.target,e.submitter);
-    if(approvals.get(e.target)===info.signature){approvals.delete(e.target);return;}
-    if(!info.result.shouldPause)return;
-    e.preventDefault();e.stopImmediatePropagation();intercepted++;show(info);
-  },true);
-  chrome.runtime.onMessage.addListener((m,s,reply)=>{
-    if(m.type==='TOGGLE_INTERCEPT'){enabled=!!m.enabled;reply({enabled});}
-    if(m.type==='GET_INTERCEPT_STATUS')reply({enabled,intercepted});
   });
+
+  function getActiveAnalysis(selection) {
+    selection = selection || {};
+    const context = SHIVAXContextAnalyzer.collectContext({ doc: document, loc: window.location });
+    const analysis = SHIVAXIntentEngine.analyzeContext(context, {
+      userIntentId: selection.intentId || null,
+      otpPurposeId: selection.otpPurposeId || null,
+      includeDemoBrands: false
+    });
+    runtime.lastContext = context;
+    runtime.lastAnalysis = analysis;
+    runtime.lastRisk = analysis.risk;
+    runtime.lastScanAt = Date.now();
+    return analysis;
+  }
+
+  function saveHistory(entry) {
+    if (!runtime.settings.historyEnabled) return;
+    try {
+      chrome.runtime.sendMessage({ type: 'SAVE_HISTORY', data: entry }, function () { void chrome.runtime.lastError; });
+    } catch (e) {}
+  }
+
+  function hasExternalRecipient(analysis) {
+    return !!(analysis && analysis.destination && analysis.destination.declaredRecipient && analysis.destination.declaredRecipient.isExternal);
+  }
+
+  function hasBrandMismatch(analysis) {
+    return !!(analysis && analysis.pageAnalysis && analysis.pageAnalysis.brandMismatch);
+  }
+
+  function nonLoginOfferIntent(analysis) {
+    const id = analysis && analysis.intentAnalysis && analysis.intentAnalysis.intent && analysis.intentAnalysis.intent.expectedId;
+    return ['claim_cashback', 'claim_prize', 'receive_money', 'request_refund'].indexOf(id) !== -1;
+  }
+
+  function shouldInterveneOnFocus(analysis, category) {
+    const risk = analysis.risk;
+    const ia = analysis.intentAnalysis;
+    if (risk.level === 'high' || risk.level === 'critical') return true;
+    if (risk.score >= 30) return true;
+    if (hasBrandMismatch(analysis) && risk.score >= 20) return true;
+    if (ia.manipulation.score >= 10 && (hasExternalRecipient(analysis) || risk.score >= 15)) return true;
+    if (category === 'otp' && ia.asksForOtp && (ia.manipulation.score >= 6 || hasExternalRecipient(analysis) || hasBrandMismatch(analysis) || nonLoginOfferIntent(analysis))) return true;
+    if (ia.authorization && ia.authorization.serious) return true;
+    return false;
+  }
+
+  function shouldInterveneOnSubmit(analysis, dest, fieldCategories) {
+    const risk = analysis.risk;
+    const ia = analysis.intentAnalysis;
+    const sensitive = fieldCategories.some(function (c) {
+      const meta = SHIVAXIntentRules.getSensitive(c);
+      return meta && meta.beforeTyping;
+    });
+    if (!sensitive && !dest.isExternal) return false;
+    if (risk.level === 'high' || risk.level === 'critical') return true;
+    if (risk.score >= 30) return true;
+    if (ia.authorization && ia.authorization.serious) return true;
+    if (ia.manipulation.combined && ia.manipulation.score >= 10) return true;
+    if (dest.isExternal && sensitive) return true;
+    if (hasBrandMismatch(analysis) && sensitive) return true;
+    return false;
+  }
+
+  function describeSensitiveField(el) {
+    if (!el || !el.getAttribute) return null;
+    const meta = SHIVAXContextAnalyzer.describeField(el, document);
+    if (!meta) return null;
+    const category = SHIVAXContextAnalyzer.classifyField(meta);
+    if (!category) return null;
+    const cat = SHIVAXIntentRules.getSensitive(category);
+    if (!cat || !cat.beforeTyping) return null;
+    return { category: category, label: cat.label };
+  }
+
+  function lockField(el) {
+    lockedField = el;
+  }
+
+  function unlockField(clear) {
+    const el = lockedField;
+    lockedField = null;
+    if (!el) return;
+    if (clear) {
+      try { el.value = ''; } catch (e) {}
+    }
+    try { el.readOnly = false; } catch (e) {}
+  }
+
+  function blockLockedInput(e) {
+    if (!lockedField) return;
+    if (e.target === lockedField) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }
+  document.addEventListener('beforeinput', blockLockedInput, true);
+  document.addEventListener('keydown', function (e) {
+    if (lockedField && e.target === lockedField && e.key !== 'Tab' && e.key !== 'Escape' && e.key !== 'Shift') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+  document.addEventListener('paste', function (e) {
+    if (lockedField && e.target === lockedField) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+  document.addEventListener('drop', function (e) {
+    if (lockedField && e.target === lockedField) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+
+  // ---- Before-you-type protection ----
+  document.addEventListener('focusin', function (e) {
+    const settings = runtime.settings;
+    if (!settings.beforeTypeProtection || !settings.intentFirewallEnabled) return;
+    const el = e.target;
+    if (!el || !el.tagName || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
+    if (modalOpen || lockedField) return;
+    if (reviewedFields.has(el)) return;
+    const field = describeSensitiveField(el);
+    if (!field) return;
+
+    let analysis;
+    try { analysis = getActiveAnalysis(); } catch (err) { return; }
+    if (!shouldInterveneOnFocus(analysis, field.category)) return;
+
+    modalOpen = true;
+    lockField(el);
+    lastFocusInAt = Date.now();
+    const mode = 'type';
+    SHIVAXInterventionUI.open({
+      mode: mode,
+      analysis: analysis,
+      risk: analysis.risk,
+      destination: analysis.destination,
+      lang: settings.language,
+      fieldLabel: field.label,
+      recompute: function (sel) {
+        const updated = getActiveAnalysis(sel);
+        return { analysis: updated, risk: updated.risk, destination: updated.destination };
+      },
+      callbacks: {
+        onStateChange: function (updatedAnalysis) {
+          runtime.lastAnalysis = updatedAnalysis;
+          runtime.lastRisk = updatedAnalysis.risk;
+        },
+        onCancel: function () {
+          modalOpen = false;
+          unlockField(true);
+          try { el.blur(); } catch (e) {}
+          if (typeof SHIVAXInterventionUI !== 'undefined') SHIVAXInterventionUI.hidePageWarning();
+        },
+        onApprove: function () {
+          modalOpen = false;
+          reviewedFields.add(el);
+          unlockField(false);
+          try { el.focus(); } catch (e) {}
+          saveHistory({
+            domain: location.hostname,
+            score: runtime.lastRisk ? runtime.lastRisk.score : 0,
+            level: runtime.lastRisk ? runtime.lastRisk.level : 'low',
+            intentId: (runtime.lastAnalysis && runtime.lastAnalysis.intentAnalysis.intent.expectedId) || 'uncertain',
+            kind: 'scan'
+          });
+        },
+        onClose: function () {
+          if (lockedField === el) {
+            modalOpen = false;
+            unlockField(true);
+          }
+        }
+      }
+    });
+  }, true);
+
+  // ---- Destination and field-set fingerprints ----
+  function getDestinationInfo(form, submitter) {
+    const attr = function (n) {
+      return (submitter && submitter.getAttribute && submitter.getAttribute('form' + n)) || form.getAttribute(n);
+    };
+    const action = attr('action') || window.location.href;
+    const method = String(attr('method') || 'GET').toUpperCase();
+    try {
+      const destUrl = new URL(action, window.location.href);
+      const sameSite = SHIVAXUtils.getRootDomain(destUrl.hostname) === SHIVAXUtils.getRootDomain(window.location.hostname);
+      return {
+        url: destUrl.href,
+        sanitized: SHIVAXDestination.sanitizeUrl(destUrl.href),
+        hostname: destUrl.hostname,
+        pathname: destUrl.pathname,
+        protocol: destUrl.protocol,
+        method: method,
+        isHTTPS: destUrl.protocol === 'https:',
+        sameSite: sameSite,
+        isExternal: !sameSite,
+        target: form.getAttribute('target') || ''
+      };
+    } catch (e) {
+      return { url: '', sanitized: '', hostname: '', pathname: '', protocol: '', method: method, isHTTPS: false, sameSite: true, isExternal: false, target: '', invalid: true };
+    }
+  }
+
+  function getSensitiveFieldCategories(form) {
+    const cats = [];
+    if (!form || !form.querySelectorAll) return cats;
+    form.querySelectorAll('input, textarea, select').forEach(function (el) {
+      const meta = SHIVAXContextAnalyzer.describeField(el, document);
+      if (!meta) return;
+      const category = SHIVAXContextAnalyzer.classifyField(meta);
+      if (category) cats.push(category);
+    });
+    return SHIVAXUtils.uniq(cats);
+  }
+
+  function destinationKey(dest) {
+    return [dest.hostname, dest.pathname, dest.method, dest.protocol, dest.target].join('|');
+  }
+
+  function fieldsKeyFromCategories(cats) {
+    return cats.slice().sort().join(',');
+  }
+
+  // ---- Submit-time review (second layer) ----
+  document.addEventListener('invalid', function (e) {
+    const form = e.target && e.target.form ? e.target.form : null;
+    if (form) approvals.delete(form);
+  }, true);
+
+  document.addEventListener('submit', function (e) {
+    const form = e.target;
+    if (!form || form.tagName !== 'FORM') return;
+    if (form.closest && form.closest('#shivax-ui-host, #shivax-page-warning-host')) return;
+
+    const dest = getDestinationInfo(form, e.submitter);
+    const fieldCats = getSensitiveFieldCategories(form);
+    const dKey = destinationKey(dest);
+    const fKey = fieldsKeyFromCategories(fieldCats);
+
+    // Single-use approval check. Any mismatch (changed destination or fields) forces fresh review.
+    if (approvals.has(form)) {
+      const token = approvals.get(form);
+      approvals.delete(form);
+      if (token && token.destinationKey === dKey && token.fieldsKey === fKey && Date.now() <= token.expiresAt) {
+        return; // allowed once
+      }
+      // Fall through: destination changed or token expired -> review again.
+    }
+
+    const settings = runtime.settings;
+    if (!settings.submitReviewEnabled || !settings.intentFirewallEnabled) return;
+    if (modalOpen) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+
+    let analysis;
+    try { analysis = getActiveAnalysis(); } catch (err) { return; }
+    if (!shouldInterveneOnSubmit(analysis, dest, fieldCats)) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+
+    modalOpen = true;
+    const submitter = e.submitter && e.submitter.isConnected ? e.submitter : undefined;
+    const risk = analysis.risk;
+    saveHistory({
+      domain: location.hostname,
+      score: risk.score,
+      level: risk.level,
+      intentId: (analysis.intentAnalysis.intent && analysis.intentAnalysis.intent.expectedId) || 'uncertain',
+      kind: 'replay'
+    });
+
+    SHIVAXInterventionUI.open({
+      mode: 'submit',
+      analysis: analysis,
+      risk: risk,
+      destination: analysis.destination,
+      lang: settings.language,
+      recompute: function (sel) {
+        const updated = getActiveAnalysis(sel);
+        return { analysis: updated, risk: updated.risk, destination: updated.destination };
+      },
+      callbacks: {
+        onStateChange: function (updatedAnalysis) {
+          runtime.lastAnalysis = updatedAnalysis;
+          runtime.lastRisk = updatedAnalysis.risk;
+        },
+        onCancel: function (reason) {
+          modalOpen = false;
+          approvals.delete(form);
+          // Submission stays cancelled. No values are read or stored.
+          if (reason === 'return-to-safety') {
+            try {
+              if (history.length > 1) history.back();
+              else location.href = 'about:blank';
+            } catch (err) {}
+          }
+        },
+        onApprove: function () {
+          modalOpen = false;
+          // Re-read current destination fresh: if it changed while the dialog was open, do not approve.
+          const freshDest = getDestinationInfo(form, submitter && submitter.isConnected ? submitter : null);
+          const freshCats = getSensitiveFieldCategories(form);
+          approvals.set(form, {
+            destinationKey: destinationKey(freshDest),
+            fieldsKey: fieldsKeyFromCategories(freshCats),
+            expiresAt: Date.now() + 5000
+          });
+          try {
+            HTMLFormElement.prototype.requestSubmit.call(form, submitter && submitter.isConnected ? submitter : undefined);
+          } catch (err) {
+            approvals.delete(form);
+          }
+        },
+        onClose: function (reason) {
+          modalOpen = false;
+          approvals.delete(form);
+          if (lockedField) unlockField(false);
+        }
+      }
+    });
+  }, true);
+
+  runtime.describeSensitiveField = describeSensitiveField;
 })();
