@@ -69,27 +69,27 @@
         bottom:16px!important; z-index:2147483645!important; pointer-events:none!important; }
       section{position:relative;display:flex;align-items:center;gap:11px;overflow:hidden;
         box-sizing:border-box;width:234px;max-width:calc(100vw - 32px);padding:10px 14px 11px 10px;
-        color:white;font:600 13px/1.5 system-ui,sans-serif;overflow-wrap:anywhere;direction:ltr;
-        background:radial-gradient(ellipse at 8% 100%,#463a94,transparent 68%),linear-gradient(115deg,#272447,#071126);
-        border:1px solid #ffffff38;border-radius:19px;box-shadow:0 8px 28px #15123838;
+        color:#19243a;font:600 13px/1.5 system-ui,sans-serif;overflow-wrap:anywhere;direction:ltr;
+        background:linear-gradient(115deg,#fff,#f4f0ff);
+        border:1px solid #ded7fb;border-radius:19px;box-shadow:0 8px 28px #15123838;
         user-select:none;animation:enter .16s ease-out}
       section:after{content:"";position:absolute;inset:auto 0 0;height:3px;
         background:linear-gradient(90deg,#b39cff,#86f5ff);
         transform-origin:left;animation:trace 3s linear both}
-      b{display:block;font:800 10px/1.75 system-ui,sans-serif;letter-spacing:2px;color:#c7bcff}
+      b{display:block;font:800 10px/1.75 system-ui,sans-serif;letter-spacing:2px;color:#573ce2}
       
-.scan-orbit{position:relative;display:grid;place-items:center;flex:none;width:52px;height:52px;color:#bfaaff;border-radius:50%;background:radial-gradient(circle,#9580ff50,transparent 72%)}
+.scan-orbit{position:relative;display:grid;place-items:center;flex:none;width:52px;height:52px;color:#7359e9;border-radius:50%;background:radial-gradient(circle,#9580ff50,transparent 72%)}
 .scan-orbit:before,.scan-orbit:after{content:"";position:absolute;inset:2px;border-radius:50%;border:1px dashed currentColor;opacity:.45}
 .scan-orbit:after{inset:0;border:2px solid transparent;border-top-color:currentColor;opacity:1;transform:rotate(-55deg);animation:orbit 1s linear infinite}
-.scan-orbit i{position:relative;width:31px;height:35px;background:linear-gradient(130deg,#fff,currentColor 48%,#8674ff);clip-path:polygon(50% 0,96% 15%,94% 54%,88% 68%,74% 85%,50% 100%,26% 85%,12% 68%,6% 54%,4% 15%)}
-.scan-orbit i:before{content:"";position:absolute;inset:2px;clip-path:inherit;background:linear-gradient(90deg,#493e8e 50%,#352d72 50%)}
+.scan-orbit i{position:relative;width:31px;height:35px;background:linear-gradient(130deg,#fff,currentColor 48%,#68c2a2);clip-path:polygon(50% 0,96% 15%,94% 54%,88% 68%,74% 85%,50% 100%,26% 85%,12% 68%,6% 54%,4% 15%)}
+.scan-orbit i:before{content:"";position:absolute;inset:2px;clip-path:inherit;background:linear-gradient(90deg,#315f52 50%,#1d413a 50%)}
 .scan-orbit i:after{content:"";position:absolute;top:4px;left:0;right:0;height:2px;background:#e3ffff;box-shadow:0 -4px 7px 2px #60f5ff;animation:beam .42s ease-in-out infinite alternate}
 @keyframes orbit{to{transform:rotate(305deg)}}
 @keyframes beam{to{transform:translateY(25px)}}
 @media (prefers-reduced-motion: reduce){.scan-orbit:after,.scan-orbit i:after{animation:none}}
 
       .done{animation:exit .22s 3s both}
-      .done b,.done .scan-orbit{color:#70f1cb}
+      .done b,.done .scan-orbit{color:#176250}
       .done:after{animation:none;background:#70f1cb}
       .done .scan-orbit:after{animation:none;border-color:currentColor;opacity:.35}
       .done i{background:linear-gradient(135deg,#ebfff9,#70f1cb 55%,#26ab9c)}

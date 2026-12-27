@@ -1,0 +1,16 @@
+{
+  "name": "shivax-intent-ai",
+  "version": "1.1.0",
+  "algorithm": "logistic-regression-word-char-trigram",
+  "features": 971,
+  "bias": -1.378362,
+  "threshold": 0.5,
+  "datasetVersion": "1.1.0",
+  "datasetSha256": "8c9c90a26564b18619545641289c63da8af4ec4b87158e90a6817516e89c75d0",
+  "limitations": [
+    "Advisory only. Not a verdict and not a measured probability of fraud.",
+    "Trained on a small reviewed dataset (about 100 examples) with English, Nepali and Romanized Nepali text.",
+    "May miss new scam wording and may misclassify unusual legitimate wording.",
+    "Nepali training data is limited. Evaluate independently before relying on it."
+  ]
+}

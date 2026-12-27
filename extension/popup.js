@@ -28,7 +28,7 @@
       clearAllData: 'Clear history and settings', aboutTitle: 'ABOUT SHIVAX',
       aboutText: 'SHIVAX Intent Firewall helps you see when a website asks you to authorize something different from what you intended. It works fully offline after installation.',
       aboutDisclaimer: 'The local AI model is advisory. SHIVAX does not guarantee that a site is safe.',
-      cloudTitle: 'RENDER BACKEND', cloudPrivacy: 'Optional check sends only the public site origin, never codes or form data. Your local scan is independent.', cloudScan: 'Check site with Render', navOverview: 'Home', navReplay: 'Scam Replay', navSettings: 'Settings'
+      navOverview: 'Home', navReplay: 'Scam Replay', navSettings: 'Settings', navHistory: 'History', recentEvents: 'Recent incidents', currentPage: 'Current page', localMode: 'On-device scan', blockTitle: 'Direct site blocking', blockDesc: 'Block selected sites before they load. Manage or remove domain rules here.', manageBlocks: 'Manage blocked websites', accountTitle: 'Optional account', accountDesc: 'Online history requires separate configuration. Protection works without an account.', accountManage: 'Manage account'
     },
     ne: {
       intentFirewall: 'इन्टेन्ट फायरवाल', analyzing: 'यो पेज स्थानीय रूपमा जाँच हुँदैछ…', errorHint: 'सामान्य वेबसाइट खोलेर फेरि प्रयास गर्नुहोस्।',
@@ -48,7 +48,7 @@
       clearAllData: 'इतिहास र सेटिङ मेट्नुहोस्', aboutTitle: 'SHIVAX बारे',
       aboutText: 'SHIVAX इन्टेन्ट फायरवालले वेबसाइटले तपाईंले चाहेको कामभन्दा फरक कुरा अधिकृत गर्न मागिरहेको छ कि छैन देखाउन मद्दत गर्छ। इन्स्टल गरेपछि पूरा अफलाइन चल्छ।',
       aboutDisclaimer: 'जोखिम स्कोर अनुमानित संकेत हुन्, नापिएको सम्भावना होइनन्। स्थानीय AI मोडेल सल्लाह मात्र हो। SHIVAX ले साइट सुरक्षित छ भन्ने ग्यारेन्टी गर्दैन।',
-      cloudTitle: 'रेन्डर ब्याकेन्ड', cloudPrivacy: 'वैकल्पिक जाँचमा सार्वजनिक साइटको ठेगाना मात्र पठाइन्छ, कोड वा फारम डाटा होइन। स्थानीय जाँच स्वतन्त्र छ।', cloudScan: 'रेन्डरबाट साइट जाँच्नुहोस्', navOverview: 'गृह', navReplay: 'रिप्ले', navSettings: 'सेटिङ'
+      navOverview: 'गृह', navReplay: 'रिप्ले', navSettings: 'सेटिङ', navHistory: 'इतिहास', recentEvents: 'हालका घटना', currentPage: 'हालको पेज', localMode: 'स्थानीय स्क्यान', blockTitle: 'वेबसाइट रोक', blockDesc: 'चयन भएका साइट लोड हुनुअघि रोक्नुहोस्। यहाँ सूची व्यवस्थापन गर्नुहोस्।', manageBlocks: 'रोकिएका वेबसाइट व्यवस्थापन', accountTitle: 'वैकल्पिक खाता', accountDesc: 'अनलाइन इतिहासका लागि छुट्टै सेटिङ चाहिन्छ। खाता बिना पनि सुरक्षा चल्छ।', accountManage: 'खाता व्यवस्थापन'
     }
   };
 
@@ -66,7 +66,6 @@
     running: false
   };
   let settings = Object.assign({}, DEFAULTS);
-  let cloudHealth = null, cloudResult = null, cloudRunning = false;
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => SHIVAXUtils.escapeHtml(String(s == null ? '' : s));
@@ -96,36 +95,11 @@
     });
     $('lang-toggle').textContent = ne() ? 'English' : 'नेपाली';
     $('lang-toggle').setAttribute('aria-label', ne() ? 'Switch to English' : 'नेपालीमा हेर्नुहोस्');
-    $('version-text').textContent = (ne() ? 'संस्करण ' : 'Version ') + (SHIVAXConfig.VERSION || '0.1.6');
-    renderCloud();
+    $('version-text').textContent = (ne() ? 'संस्करण ' : 'Version ') + (SHIVAXConfig.VERSION || '0.2.0');
     if (state.analysis) {
       renderOverview();
       renderReplay();
     }
-  }
-
-  function renderCloud() {
-    const lang = (en, np) => ne() ? np : en;
-    const health = $('cloud-health'), button = $('btn-cloud-scan'), out = $('cloud-result');
-    if (!health || !button || !out) return;
-    health.dataset.state = cloudHealth === null ? 'checking' : cloudHealth.reachable ? 'online' : 'offline';
-    health.textContent = cloudHealth === null ? lang('Checking…','जाँच हुँदैछ…') : cloudHealth.reachable ? lang('Server reachable','सर्भर उपलब्ध') : lang('Server unavailable','सर्भर अनुपलब्ध');
-    button.disabled = cloudRunning || !state.tab?.url || !SHIVAXHosted.originOnly(state.tab.url);
-    if (cloudRunning) { out.textContent = lang('Requesting optional observations…','वैकल्पिक जाँच हुँदैछ…'); return; }
-    const r = cloudResult;
-    if (!r) {out.textContent = ''; return;}
-    if (r.status !== 'available') {
-      out.textContent = r.status === 'endpoint-unavailable' ? lang('Server is online, but the analysis API is not deployed. Local protection continues.','सर्भर उपलब्ध छ तर विश्लेषण API डिप्लोय भएको छैन। स्थानीय सुरक्षा जारी छ।') : lang('Cloud observations unavailable. Local protection continues.','क्लाउड जाँच अनुपलब्ध छ। स्थानीय सुरक्षा जारी छ।');
-      return;
-    }
-    const unknown=lang('Not verified','पुष्टि भएको छैन');
-    out.textContent = r.url + '\n' + lang('Domain age: ','डोमेनको उमेर: ') + (r.rdap?.ageDays == null ? unknown : r.rdap.ageDays + lang(' days',' दिन')) + '\nTLS: ' + (r.tls ? (r.tls.valid ? lang('Certificate valid','प्रमाणपत्र वैध') : lang('Certificate issue','प्रमाणपत्र समस्या')) : unknown) + '\n' + lang('Server redirects: ','सर्भर रिडाइरेक्ट: ') + (r.redirects?.hops == null ? unknown : r.redirects.hops + (r.redirects.incomplete ? lang(' (incomplete)',' (अपूर्ण)') : '')) + '\n' + lang('This is supplemental evidence, not proof of safety.','यो थप जानकारी मात्र हो, सुरक्षाको प्रमाण होइन।');
-  }
-  async function checkCloud() {
-    if (cloudRunning || !state.tab?.url) return;
-    cloudRunning = true; renderCloud();
-    try { cloudResult = await SHIVAXHosted.analyze(state.tab.url); } catch (_) { cloudResult={status:'unavailable'}; }
-    cloudRunning = false; renderCloud();
   }
 
   // ------------------------------------------------------------------ screens
@@ -140,7 +114,7 @@
       b.setAttribute('aria-selected', active ? 'true' : 'false');
       b.setAttribute('tabindex', active ? '0' : '-1');
     });
-    if (name === 'settings') loadHistory();
+    if (name === 'history') loadHistory();
     const main = $('main-content');
     if (main) main.scrollTop = 0;
   }
@@ -519,8 +493,8 @@
         if (key === 'domainLookup' && !settings.domainLookup) chrome.storage.local.remove('rdapCache');
         if (key === 'voiceMuted') configureVoice();
         if (key === 'historyEnabled') {
-          if (!settings.historyEnabled) { state.history = []; }
-          renderHistory();
+          if (!settings.historyEnabled) { state.history = []; renderHistory(); }
+          else loadHistory();
         }
       });
     });
@@ -569,8 +543,6 @@
       if (typeof SHIVAXAI !== 'undefined') SHIVAXAI.load();
     } catch (e) {}
     bindEvents();
-    $('btn-cloud-scan').addEventListener('click', checkCloud);
-    SHIVAXHosted.health().then(result => {cloudHealth=result;renderCloud();}).catch(()=>{cloudHealth={reachable:false};renderCloud();});
     chrome.storage.local.get(DEFAULTS, function (stored) {
       settings = Object.assign({}, DEFAULTS, stored || {});
       state.lang = settings.language === 'ne' ? 'ne' : 'en';
@@ -588,8 +560,7 @@
           return;
         }
         state.tab = response.tab;
-        renderCloud();
-        refreshAnalysis();
+            refreshAnalysis();
       });
       loadHistory();
     });

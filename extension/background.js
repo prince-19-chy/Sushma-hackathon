@@ -172,7 +172,7 @@ async function analyzeTab(tabId, url) {
       if (tabStates[tabId] !== state) return;
       state.registration = registration;
       state.risk = buildRiskForTab(state);
-      if (state.risk.level !== 'low') stopReport(tabId);
+      if (state.risk.level !== 'low' && speaking?.kind !== 'alert') stopReport(tabId);
       updateBadgeForRisk(tabId, state.risk);
       pushTabState(tabId);
       notifyIfRisky(tabId,url,state.risk,state.domain,settings.language);
@@ -275,10 +275,26 @@ function sanitizePageSummary(payload) {
 // Only the extension determines what can be spoken. Never accept page text.
 let speaking = null;
 let creatingPlayer = null;
+async function ensureAudioPlayer(){
+      if (!creatingPlayer) {
+        creatingPlayer = (async () => {
+          const url = chrome.runtime.getURL('player.html');
+          const existing = chrome.runtime.getContexts
+            ? (await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT'],documentUrls:[url]})).length
+            : (await clients.matchAll({includeUncontrolled:true})).some(c=>c.url===url);
+          if (!existing) await chrome.offscreen.createDocument({
+            url:'player.html', reasons:['AUDIO_PLAYBACK'],
+            justification:'Play the bundled local protection alert when no device voice is available.'
+          });
+        })().finally(()=>{ creatingPlayer = null; });
+      }
+      await creatingPlayer;
+}
 function stopReport(tabId) {
   if (!speaking || speaking.id !== tabId) return;
   const job = speaking;
   speaking = null;
+  clearTimeout(job.timer);
   if (job.tts) chrome.tts.stop();
   if (job.audio) chrome.runtime.sendMessage({type:'STOP_CHECKED_AUDIO'}).catch(()=>{});
 }
@@ -287,6 +303,7 @@ async function playReport(sender) {
   const state = tabStates[id];
   if (!state?.pageSummary || state.risk?.level !== 'low' || state.url !== sender.url ||
       !sender.tab.active || state.reported) return;
+  if (speaking?.kind === 'alert') return;
   if (speaking) stopReport(speaking.id);
   const job = speaking = {id};
   state.reported = true;
@@ -300,19 +317,7 @@ async function playReport(sender) {
     job.audio = true;
     job.tts = false;
     try {
-      if (!creatingPlayer) {
-        creatingPlayer = (async () => {
-          const url = chrome.runtime.getURL('player.html');
-          const existing = chrome.runtime.getContexts
-            ? (await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT'],documentUrls:[url]})).length
-            : (await clients.matchAll({includeUncontrolled:true})).some(c=>c.url===url);
-          if (!existing) await chrome.offscreen.createDocument({
-            url:'player.html', reasons:['AUDIO_PLAYBACK'],
-            justification:'Play the bundled local scan report when no device voice is available.'
-          });
-        })().finally(()=>{ creatingPlayer = null; });
-      }
-      await creatingPlayer;
+      await ensureAudioPlayer();
       if (current()) await chrome.runtime.sendMessage({type:'PLAY_CHECKED_AUDIO'});
     } catch (_) { /* The visible result remains available. */ }
   }
@@ -334,6 +339,76 @@ async function playReport(sender) {
     });
   } catch (_) { await fallback(); }
 }
+
+// Media flags are ephemeral, contain no device IDs or media content, and never enter history.
+const mediaFrames = new Map();
+const recentAlert = new Map();
+const alertText = {
+  camera: ['Your camera is on. This website has an active camera stream.', 'तपाईंको क्यामेरा सक्रिय छ।'],
+  mic: ['Your microphone is on. This website has an active microphone stream.', 'तपाईंको माइक्रोफोन सक्रिय छ।'],
+  both: ['Your camera and microphone are on.', 'तपाईंको क्यामेरा र माइक्रोफोन सक्रिय छन्।'],
+  blocked: ['SHIVAX has blocked this website. It is on your blocklist. Return to a trusted page.', 'शिवाक्सले यो वेबसाइट रोकेको छ। विश्वसनीय वेबसाइटमा फर्कनुहोस्।']
+};
+async function playPrivacyAlert(sender,kind,settings) {
+  if (!Object.hasOwn(alertText,kind) || !sender.tab?.active || !settings.autoProtect || !settings.showAlerts || settings.voiceMuted) return;
+  const id=sender.tab.id;
+  const recent=recentAlert.get(id);
+  if(recent?.kind===kind && Date.now()-recent.time<1800)return;
+  recentAlert.set(id,{kind,time:Date.now()});
+  if(speaking)stopReport(speaking.id);
+  const job=speaking={id,kind:'alert'};
+  const current=()=>speaking===job;
+  const finish=()=>{if(current()){clearTimeout(job.timer);speaking=null;}};
+  job.timer=setTimeout(()=>{if(current())stopReport(id);},12000);
+  async function fallback(){
+    if(!current()||job.audio)return;
+    job.tts=false;job.audio=true;
+    try{await ensureAudioPlayer();if(current())await chrome.runtime.sendMessage({type:'PLAY_ALERT_AUDIO',kind});}catch(_){finish();}
+  }
+  try{
+    const ne=settings.language==='ne';
+    const voices=await chrome.tts.getVoices();
+    if(!current())return;
+    const voice=voices.find(v=>!v.remote&&v.voiceName&&v.lang?.split('-')[0]===(ne?'ne':'en'));
+    if(!voice)return fallback();
+    job.tts=true;
+    await chrome.tts.speak(alertText[kind][ne?1:0],{voiceName:voice.voiceName,lang:voice.lang,rate:1.03,onEvent(event){
+      if(!current())return;
+      if(event.type==='error')fallback();
+      else if(['end','cancelled','interrupted'].includes(event.type))finish();
+    }});
+  }catch(_){await fallback();}
+}
+function aggregateMedia(id){
+  const values=[...(mediaFrames.get(id)?.values()||[])];
+  return {camera:values.some(v=>v.camera),mic:values.some(v=>v.mic)};
+}
+async function mediaActivity(message,sender){
+  if(!sender.tab||!/^https?:/i.test(sender.url||'')||!Number.isInteger(sender.frameId)
+    ||typeof message.camera!=='boolean'||typeof message.mic!=='boolean')return;
+  const id=sender.tab.id;
+  const before=aggregateMedia(id);
+  if(!mediaFrames.has(id))mediaFrames.set(id,new Map());
+  const frames=mediaFrames.get(id);
+  if(message.camera||message.mic)frames.set(sender.frameId,{camera:message.camera,mic:message.mic});
+  else frames.delete(sender.frameId);
+  if(!frames.size)mediaFrames.delete(id);
+  const after=aggregateMedia(id);
+  if(before.camera===after.camera&&before.mic===after.mic)return;
+  const settings=await getSettings();
+  if(!settings.autoProtect||!settings.showAlerts)return;
+  try{await chrome.tabs.sendMessage(id,{type:'MEDIA_TOAST',...after,language:settings.language},{frameId:0});}catch(_){}
+  if((after.camera&&!before.camera)||(after.mic&&!before.mic)){
+    await playPrivacyAlert(sender,after.camera&&after.mic?'both':after.camera?'camera':'mic',settings);
+  }
+}
+async function blockedAlert(sender){
+  if(!sender.tab||sender.frameId!==0||!sender.url?.startsWith(chrome.runtime.getURL('blocked.html')+'?'))return;
+  const rules=await chrome.declarativeNetRequest.getDynamicRules();
+  if(!rules.some(r=>r.id>=31000&&r.id<31200&&r.action?.redirect?.url===sender.url))return;
+  await playPrivacyAlert(sender,'blocked',await getSettings());
+}
+
 chrome.tabs.onActivated.addListener(({tabId})=>{
   if (speaking && speaking.id!==tabId) stopReport(speaking.id);
 });
@@ -365,8 +440,14 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   }
 
   switch (message.type) {
+    case 'MEDIA_ACTIVITY':
+      mediaActivity(message,sender).then(()=>sendResponse({ok:true}),()=>sendResponse({ok:false}));
+      return true;
+    case 'SPEAK_BLOCKED':
+      blockedAlert(sender).then(()=>sendResponse({ok:true}),()=>sendResponse({ok:false}));
+      return true;
     case 'STOP_SCAN_REPORT':
-      if (sender.tab && sender.frameId === 0) stopReport(sender.tab.id);
+      if (sender.tab && sender.frameId === 0 && speaking?.kind !== 'alert') stopReport(sender.tab.id);
       return false;
     case 'SPEAK_SCAN_REPORT':
       if (!sender.tab || sender.frameId !== 0) return false;
@@ -440,7 +521,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
       if (!summary) { sendResponse({ success: false, error: 'Invalid payload' }); return false; }
       state.pageSummary = summary;
       state.risk = buildRiskForTab(state);
-      if (state.risk.level !== 'low') stopReport(tabId);
+      if (state.risk.level !== 'low' && speaking?.kind !== 'alert') stopReport(tabId);
       state.updatedAt = Date.now();
       updateBadgeForRisk(tabId, state.risk);
       pushTabState(tabId);
@@ -498,7 +579,8 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 
 // ---- Automatic navigation scan ----
 chrome.webNavigation.onCommitted.addListener(function (details) {
-  if (details.frameId !== 0) return;
+  if (details.frameId !== 0) {mediaFrames.get(details.tabId)?.delete(details.frameId);return;}
+  mediaFrames.delete(details.tabId);recentAlert.delete(details.tabId);
   stopReport(details.tabId);
   analyzeTab(details.tabId, details.url);
 });
@@ -511,6 +593,7 @@ chrome.webNavigation.onErrorOccurred.addListener(function (details) {
 
 chrome.tabs.onRemoved.addListener(function (tabId) {
   stopReport(tabId);
+  mediaFrames.delete(tabId);recentAlert.delete(tabId);
   delete tabStates[tabId];
 });
 

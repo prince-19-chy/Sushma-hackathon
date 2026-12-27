@@ -14,7 +14,7 @@ const { lookupRdap } = require('./services/rdap');
 const { inspectTls } = require('./services/tls');
 const { analyzeRedirects } = require('./services/redirects');
 
-const VERSION = '0.1.9-hosted';
+const VERSION = '0.2.0-hosted';
 const path = require('node:path');
 
 function createApp(options) {

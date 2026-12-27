@@ -1,0 +1,175 @@
+{
+  "generatedAt": "2026-12-26T18:49:10.521Z",
+  "modelVersion": "1.1.0",
+  "modelSha256": "2beadb9898ec3e6e47f783a5f56c947e17f36f81142fdb9cf44f00d11983a1f4",
+  "datasetSha256": "8c9c90a26564b18619545641289c63da8af4ec4b87158e90a6817516e89c75d0",
+  "split": {
+    "train": 123,
+    "test": 50,
+    "groupWise": true
+  },
+  "heldOutTest": {
+    "count": 50,
+    "tp": 17,
+    "fp": 6,
+    "tn": 22,
+    "fn": 5,
+    "precision": 0.7391,
+    "recall": 0.7727,
+    "f1": 0.7556,
+    "falsePositiveRate": 0.2143,
+    "falseNegativeRate": 0.2273,
+    "accuracy": 0.78,
+    "latencyMs": {
+      "avg": 0.1021,
+      "p95": 0.3668
+    }
+  },
+  "trainingFit": {
+    "count": 123,
+    "tp": 68,
+    "fp": 0,
+    "tn": 55,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1,
+    "falsePositiveRate": 0,
+    "falseNegativeRate": 0,
+    "accuracy": 1,
+    "latencyMs": {
+      "avg": 0.1362,
+      "p95": 0.5992
+    }
+  },
+  "heldOutByOrigin": {
+    "synthetic": {
+      "count": 39,
+      "tp": 10,
+      "fp": 5,
+      "tn": 21,
+      "fn": 3,
+      "precision": 0.6667,
+      "recall": 0.7692,
+      "f1": 0.7143,
+      "falsePositiveRate": 0.1923,
+      "falseNegativeRate": 0.2308,
+      "accuracy": 0.7949,
+      "latencyMs": {
+        "avg": 0.2098,
+        "p95": 0.6738
+      }
+    },
+    "curated_public": {
+      "count": 11,
+      "tp": 7,
+      "fp": 1,
+      "tn": 1,
+      "fn": 2,
+      "precision": 0.875,
+      "recall": 0.7778,
+      "f1": 0.8235,
+      "falsePositiveRate": 0.5,
+      "falseNegativeRate": 0.2222,
+      "accuracy": 0.7273,
+      "latencyMs": {
+        "avg": 0.3275,
+        "p95": 1.3508
+      }
+    }
+  },
+  "heldOutByLanguage": {
+    "en": {
+      "count": 23,
+      "tp": 6,
+      "fp": 1,
+      "tn": 12,
+      "fn": 4,
+      "precision": 0.8571,
+      "recall": 0.6,
+      "f1": 0.7059,
+      "falsePositiveRate": 0.0769,
+      "falseNegativeRate": 0.4,
+      "accuracy": 0.7826,
+      "latencyMs": {
+        "avg": 0.1977,
+        "p95": 0.6401
+      }
+    },
+    "ne": {
+      "count": 20,
+      "tp": 7,
+      "fp": 5,
+      "tn": 7,
+      "fn": 1,
+      "precision": 0.5833,
+      "recall": 0.875,
+      "f1": 0.7,
+      "falsePositiveRate": 0.4167,
+      "falseNegativeRate": 0.125,
+      "accuracy": 0.7,
+      "latencyMs": {
+        "avg": 0.0347,
+        "p95": 0.2376
+      }
+    },
+    "rom": {
+      "count": 7,
+      "tp": 4,
+      "fp": 0,
+      "tn": 3,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "falsePositiveRate": 0,
+      "falseNegativeRate": 0,
+      "accuracy": 1,
+      "latencyMs": {
+        "avg": 0.0304,
+        "p95": 0.0395
+      }
+    }
+  },
+  "heldOutByLabel": {
+    "legit": {
+      "count": 28,
+      "tp": 0,
+      "fp": 6,
+      "tn": 22,
+      "fn": 0,
+      "precision": 0,
+      "recall": 0,
+      "f1": 0,
+      "falsePositiveRate": 0.2143,
+      "falseNegativeRate": 0,
+      "accuracy": 0.7857,
+      "latencyMs": {
+        "avg": 0.0331,
+        "p95": 0.0936
+      }
+    },
+    "scam": {
+      "count": 22,
+      "tp": 17,
+      "fp": 0,
+      "tn": 0,
+      "fn": 5,
+      "precision": 1,
+      "recall": 0.7727,
+      "f1": 0.8718,
+      "falsePositiveRate": 0,
+      "falseNegativeRate": 0.2273,
+      "accuracy": 0.7727,
+      "latencyMs": {
+        "avg": 0.0647,
+        "p95": 0.1884
+      }
+    }
+  },
+  "latencyNote": "Measured in Node.js on this machine during evaluation. Browser latency depends on the device.",
+  "warnings": [
+    "Small dataset. Metrics are estimates on a small held-out set and can change with more data.",
+    "Evaluate independently before relying on this model."
+  ]
+}

@@ -29,7 +29,7 @@ function loadManifest() {
 test('manifest: valid MV3, minimal permissions, least-privilege hosts', function () {
   const m = loadManifest();
   assert.equal(m.manifest_version, 3);
-  assert.equal(m.version, '0.1.9');
+  assert.equal(m.version, '0.2.0');
   assert.match(m.version, /^\d+\.\d+\.\d+$/);
   assert.ok(m.name && m.short_name === 'SHIVAX');
   assert.ok(m.description.length > 20 && m.description.length <= 132);
@@ -42,7 +42,11 @@ test('manifest: valid MV3, minimal permissions, least-privilege hosts', function
   assert.equal(m.action.default_popup, 'popup.html');
   assert.ok(m.content_security_policy.extension_pages.includes("script-src 'self'"));
   assert.ok(m.content_security_policy.extension_pages.includes("object-src 'self'"));
-  assert.equal(m.content_scripts.length, 1);
+  assert.equal(m.content_scripts.length, 3);
+  assert.equal(m.content_scripts[1].all_frames, true);
+  assert.equal(m.content_scripts[2].all_frames, true);
+  assert.equal(m.content_scripts[2].world, "MAIN");
+  assert.ok(m.content_scripts.slice(1).every(x=>x.run_at==="document_start"));
   assert.equal(m.content_scripts[0].run_at, 'document_start');
   assert.equal(m.content_scripts[0].all_frames, false);
   assert.deepEqual(m.content_scripts[0].matches.slice().sort(), ['http://*/*', 'https://*/*']);
@@ -53,7 +57,7 @@ test('manifest references: every listed script, icon, audio and popup asset exis
   const refs = [m.background.service_worker, m.action.default_popup];
   Object.values(m.icons).forEach(function (p) { refs.push(p); });
   Object.values(m.action.default_icon).forEach(function (p) { refs.push(p); });
-  m.content_scripts[0].js.forEach(function (p) { refs.push(p); });
+  m.content_scripts.forEach(entry=>entry.js.forEach(p=>refs.push(p)));
   refs.forEach(function (ref) { assert.ok(exists(ref), 'missing manifest file: ' + ref); });
 
   // Content script list = the shared engine (same order as Node tests) + content + interceptor.
@@ -308,12 +312,12 @@ test('extension uses local analysis only', function () {
 });
 
 // ---------------------------------------------------------------- popup UI contract
-test('popup: three tabs, required Overview elements, bilingual labels, accessibility hooks', function () {
+test('popup: four tabs, required Overview elements, bilingual labels, accessibility hooks', function () {
   const html = read('popup.html');
   const js = read('popup.js');
   const css = read('popup.css');
   const navScreens = Array.from(html.matchAll(/class="nav-btn[^"]*"[^>]*data-screen="([^"]+)"/g)).map(function (m) { return m[1]; });
-  assert.deepEqual(navScreens, ['overview', 'replay', 'settings']);
+  assert.deepEqual(navScreens, ['overview', 'replay', 'history', 'settings']);
   navScreens.forEach(function (name) {
     assert.ok(html.includes('id="screen-' + name + '"'), 'screen exists: ' + name);
   });
