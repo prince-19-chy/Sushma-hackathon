@@ -118,6 +118,19 @@ const SHIVAXScanner = {
     return results;
   },
 
+  assessLink(source, target, label, pageRisk) {
+    let from, to;
+    try { from = new URL(source); to = new URL(target, source); } catch (_) { return null; }
+    if (!['http:', 'https:'].includes(to.protocol) || from.hostname === to.hostname) return null;
+    const url = this.analyzeURL(to.href);
+    const offer = /\b(?:claim|redeem|verify|activate|coupon|discount|subscription|reward|free|otp)\b|कुपन|छुट|पुरस्कार|सत्यापन/i.test(label || '');
+    const high = ['high','critical'].includes(pageRisk?.level);
+    const suspicious = url.isKnownMalicious || url.hasAtSymbol || url.isPunycode || url.isIP || url.isShortener ||
+      (!url.isKnownSafe && (url.hasSuspiciousKeywords || url.hasSuspiciousPath || url.hasSuspiciousTLD));
+    return (url.isKnownMalicious || url.hasAtSymbol || (suspicious && (offer || high)) || (high && offer))
+      ? {hostname:to.hostname, offer, suspicious} : null;
+  },
+
   getBand(score) {
     const s = Math.max(0, Math.min(100, Math.round(Number(score) || 0)));
     const bands = SHIVAXConfig.RISK_BANDS;
@@ -127,12 +140,11 @@ const SHIVAXScanner = {
     return bands[bands.length - 1];
   },
 
-  // input: { url, urlAnalysis, pageAnalysis, backend, manipulation, intent, ai }
+  // input: { url, urlAnalysis, pageAnalysis, manipulation, intent, ai }
   getRiskScore(input) {
     input = input || {};
     const urlAnalysis = input.urlAnalysis || (input.url ? this.analyzeURL(input.url) : null);
     const pageAnalysis = input.pageAnalysis || null;
-    const backend = input.backend || null;
     const manipulation = input.manipulation || null;
     const intent = input.intent || null;
     const ai = input.ai || null;
@@ -218,82 +230,16 @@ const SHIVAXScanner = {
       }
     }
 
-    // ---------------- Threat intelligence / backend ----------------
-    if (backend && typeof backend === 'object') {
-      const sb = backend.safeBrowsing;
-      if (sb) {
-        if (sb.available === false) {
-          notChecked.push({ id: 'safe_browsing', label: 'Google Safe Browsing', reason: sb.reason || 'Not configured or not reachable' });
-        } else {
-          checked.push({ id: 'safe_browsing', label: 'Google Safe Browsing' });
-          if (sb.listed && sb.threats) {
-            sb.threats.forEach(function (t) {
-              if (t.type === 'MALWARE') add('threat_intel', 'safe_browsing_malware', S.SAFE_BROWSING_MALWARE, 'Safe Browsing: malware report', '\u0938\u0947\u092b \u092c\u094d\u0930\u093e\u0909\u091c\u093f\u0919: \u092e\u093e\u0932\u0935\u0947\u092f\u0930', 'The Safe Browsing database lists this address as a malware risk.');
-              else if (t.type === 'SOCIAL_ENGINEERING') add('threat_intel', 'safe_browsing_social', S.SAFE_BROWSING_SOCIAL_ENGINEERING, 'Safe Browsing: phishing report', '\u0938\u0947\u092b \u092c\u094d\u0930\u093e\u0909\u091c\u093f\u0919: \u092b\u093f\u0936\u093f\u0919', 'The Safe Browsing database lists this address as a phishing (social engineering) site.');
-              else if (t.type === 'UNWANTED_SOFTWARE') add('threat_intel', 'safe_browsing_unwanted', S.SAFE_BROWSING_UNWANTED, 'Safe Browsing: unwanted software', '\u0938\u0947\u092b \u092c\u094d\u0930\u093e\u0909\u091c\u093f\u0919: \u0905\u0928\u0935\u093e\u0902\u091b\u093f\u0924 \u0938\u092b\u094d\u091f\u0935\u0947\u092f\u0930', 'The Safe Browsing database lists this address as unwanted software.');
-              else add('threat_intel', 'safe_browsing_other', S.SAFE_BROWSING_OTHER, 'Safe Browsing: threat report', '\u0938\u0947\u092b \u092c\u094d\u0930\u093e\u0909\u091c\u093f\u0919: \u0916\u0924\u0930\u093e', 'The Safe Browsing database lists this address as a threat.');
-            });
-          } else if (!sb.listed) {
-            positiveSignals.push({ id: 'safe_browsing_clean', label: 'Safe Browsing: no report for this address', labelNe: '\u0938\u0947\u092b \u092c\u094d\u0930\u093e\u0909\u091c\u093f\u0919\u092e\u093e \u0930\u093f\u092a\u094b\u0930\u094d\u091f \u091b\u0948\u0928' });
-          }
-        }
-      } else {
-        notChecked.push({ id: 'safe_browsing', label: 'Google Safe Browsing', reason: 'Optional backend check is off' });
-      }
 
-      const rdap = backend.rdap || backend.whois;
-      if (rdap) {
-        if (rdap.available === false) {
-          notChecked.push({ id: 'rdap', label: 'Domain registration (RDAP)', reason: rdap.reason || 'RDAP lookup did not answer' });
-        } else {
-          checked.push({ id: 'rdap', label: 'Domain registration (RDAP)' });
-          if (rdap.ageDays !== null && rdap.ageDays !== undefined) {
-            const age = rdap.ageDays;
-            if (age < 1) add('domain_reputation', 'rdap_age_1d', S.RDAP_AGE_1D, 'Domain registered today', '\u0921\u094b\u092e\u0947\u0928 \u0906\u091c \u0926\u0930\u094d\u0924\u093e \u092d\u090f\u0915\u094b', 'A domain registered in the last day has no history of trust.');
-            else if (age < 7) add('domain_reputation', 'rdap_age_7d', S.RDAP_AGE_7D, 'Domain registered less than 7 days ago', '\u0921\u094b\u092e\u0947\u0928 ७ \u0926\u093f\u0928 \u0928\u093e\u0918\u0947\u0915\u094b', 'Very new domains are used more often for short scam campaigns.');
-            else if (age < 30) add('domain_reputation', 'rdap_age_30d', S.RDAP_AGE_30D, 'Domain registered less than 30 days ago', '\u0921\u094b\u092e\u0947\u0928 ३० \u0926\u093f\u0928 \u0928\u093e\u0918\u0947\u0915\u094b', 'New domains deserve extra care before you trust them with money or codes.');
-            else if (age < 90) add('domain_reputation', 'rdap_age_90d', S.RDAP_AGE_90D, 'Domain registered less than 90 days ago', '\u0921\u094b\u092e\u0947\u0928 ९० \u0926\u093f\u0928 \u0928\u093e\u0918\u0947\u0915\u094b', 'A young domain has a shorter track record.');
-            else if (age > 730) positiveSignals.push({ id: 'domain_old', label: 'Domain registration is over 2 years old', labelNe: '\u0921\u094b\u092e\u0947\u0928 \u0926\u0930\u094d\u0924\u093e २ \u0935\u0930\u094d\u0937\u092d\u0928\u094d\u0926\u093e \u092a\u0941\u0930\u093e\u0928\u094b' });
-          }
-          if (rdap.hasPrivacyProtection) add('domain_reputation', 'rdap_privacy', S.RDAP_PRIVACY, 'WHOIS privacy protection enabled', 'WHOIS \u0917\u094b\u092a\u0928\u0940\u092f\u0924\u093e', 'Privacy protection is common for legitimate owners too. This is a weak signal only.');
-        }
-      } else {
-        notChecked.push({ id: 'rdap', label: 'Domain registration (RDAP)', reason: 'Optional backend check is off' });
-      }
-
-      const tlsData = backend.tls || backend.ssl;
-      if (tlsData) {
-        if (tlsData.available === false) {
-          notChecked.push({ id: 'tls', label: 'TLS certificate inspection', reason: tlsData.reason || 'Certificate could not be inspected' });
-        } else {
-          checked.push({ id: 'tls', label: 'TLS certificate inspection' });
-          if (tlsData.isSelfSigned) add('transport', 'tls_self_signed', S.TLS_SELF_SIGNED, 'Certificate is self-signed', '\u0938\u094d\u0935\u092f\u0902 \u0938\u0939\u093f\u0924 \u092a\u094d\u0930\u092e\u093e\u0923\u092a\u0924\u094d\u0930', 'A self-signed certificate is not checked by a trusted authority.');
-          if (tlsData.isExpired) add('transport', 'tls_expired', S.TLS_EXPIRED, 'Certificate has expired', '\u092a\u094d\u0930\u092e\u093e\u0923\u092a\u0924\u094d\u0930 \u0905\u0935\u0915\u093e\u0936 \u0938\u092e\u093e\u092a\u094d\u0924', 'An expired certificate means the secure connection is not maintained properly.');
-          if (tlsData.isNotYetValid) add('transport', 'tls_not_yet_valid', S.TLS_NOT_YET_VALID, 'Certificate is not valid yet', '\u092a\u094d\u0930\u092e\u093e\u0923\u092a\u0924\u094d\u0930 \u0905\u091d\u0948 \u092e\u093e\u0928\u094d\u092f \u091b\u0948\u0928', 'A certificate outside its valid dates should not be trusted.');
-          if (tlsData.hostnameMatch === false) add('transport', 'tls_hostname_mismatch', S.TLS_HOSTNAME_MISMATCH, 'Certificate is for a different domain', '\u092a\u094d\u0930\u092e\u093e\u0923\u092a\u0924\u094d\u0930 \u0905\u0930\u094d\u0915\u094b \u0921\u094b\u092e\u0947\u0928\u0915\u094b \u0932\u093e\u0917\u093f', 'The certificate does not match the address you opened.');
-          if (tlsData.authorized === false && !tlsData.isSelfSigned && !tlsData.isExpired && tlsData.hostnameMatch !== false) add('transport', 'tls_untrusted_issuer', S.TLS_UNTRUSTED_ISSUER, 'Certificate issuer is not trusted', '\u092a\u094d\u0930\u092e\u093e\u0923\u092a\u0924\u094d\u0930 \u091c\u093e\u0930\u0940\u0915\u0930\u094d\u0924\u093e \u0935\u093f\u0936\u094d\u0935\u0938\u0928\u0940\u092f \u091b\u0948\u0928', 'The certificate was not issued by a trusted certificate authority.');
-        }
-      } else {
-        notChecked.push({ id: 'tls', label: 'TLS certificate inspection', reason: 'Optional backend check is off' });
-      }
-
-      const redirects = backend.redirects;
-      if (redirects) {
-        if (redirects.available === false) {
-          notChecked.push({ id: 'redirects', label: 'Redirect analysis', reason: redirects.reason || 'Redirect chain could not be followed' });
-        } else {
-          checked.push({ id: 'redirects', label: 'Redirect analysis' });
-          if (redirects.httpsDowngrade) add('redirects', 'redirect_downgrade', S.REDIRECT_HTTPS_DOWNGRADE, 'Redirect drops HTTPS', '\u0930\u093f\u0921\u093e\u092f\u0930\u0947\u0915\u094d\u091f\u092e\u093e HTTPS \u091b\u094d\u091f\u094d\u092f\u093e\u0907\u0928\u094d\u091b', 'An HTTPS page that sends you to HTTP can expose your data.');
-          if (redirects.crossDomain) add('redirects', 'redirect_cross_domain', S.REDIRECT_CROSS_DOMAIN, 'Redirect goes to another domain', '\u0930\u093f\u0921\u093e\u092f\u0930\u0947\u0915\u094d\u091f \u0905\u0930\u094d\u0915\u094b \u0921\u094b\u092e\u0947\u0928\u092e\u093e', 'Each extra domain in the chain makes it harder to know who receives your data.');
-          if (redirects.hops > 2) add('redirects', 'redirect_many_hops', S.REDIRECT_MANY_HOPS, 'Long redirect chain', '\u0932\u093e\u092e\u094d\u092c\u094b \u0930\u093f\u0921\u093e\u092f\u0930\u0947\u0915\u094d\u091f \u091a\u0947\u0928', 'A chain of redirects can hide the final destination.');
-        }
-      } else {
-        notChecked.push({ id: 'redirects', label: 'Redirect analysis', reason: 'Optional backend check is off' });
-      }
+    if (input.registration?.status === 'available') {
+      checked.push({id:'rdap',label:'Public domain registration'});
+      const days = input.registration.ageDays;
+      if (Number.isFinite(days) && days < 30)
+        add('domain_reputation','young_domain',25,'Domain registered less than 30 days ago',
+          'डोमेन दर्ता भएको ३० दिन पुगेको छैन','New domains have a limited history. Age alone is not proof of fraud.');
     } else {
-      notChecked.push({ id: 'backend', label: 'Threat databases, RDAP, TLS and redirect checks', reason: 'Optional backend is off or not reachable' });
+      notChecked.push({id:'rdap',label:'Public domain registration',reason:input.registration?.status || 'Disabled'});
     }
-
     // ---------------- Manipulation detector ----------------
     if (manipulation) {
       checked.push({ id: 'manipulation', label: 'Persuasion pressure language' });
@@ -405,8 +351,8 @@ const SHIVAXScanner = {
       positiveSignals: positiveSignals,
       recommendedAction: recommendedAction,
       summary: {
-        en: band.label + ' (risk score ' + score + '/100). ' + awardedIndicators.length + ' indicator(s) contributed. ' + notChecked.length + ' check area(s) did not run.',
-        ne: band.labelNe + ' (\u091c\u094b\u0916\u093f\u092e \u0938\u094d\u0915\u094b\u0930 ' + score + '/100)\u0964 ' + awardedIndicators.length + ' \u0938\u0902\u0915\u0947\u0924 \u092f\u094b\u0917\u0926\u093e\u0928 \u0917\u0930\u094d\u092f\u094b\u0964 ' + notChecked.length + ' \u091c\u093e\u0901\u091a \u0915\u094d\u0937\u0947\u0924\u094d\u0930 \u091a\u0932\u0947\u0928\u0928\u094d\u0964'
+        en: awardedIndicators.length ? awardedIndicators[0].label : 'No obvious warning signs found. Check the address before sharing details.',
+        ne: awardedIndicators.length ? awardedIndicators[0].labelNe : 'स्पष्ट जोखिम देखिएन। विवरण दिनुअघि ठेगाना जाँच्नुहोस्।'
       }
     };
   }

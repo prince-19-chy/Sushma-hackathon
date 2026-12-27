@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "SHIVAX — Intent Firewall",
   "short_name": "SHIVAX",
-  "version": "0.1.0",
+  "version": "0.1.6",
   "description": "See when a site asks you to authorize something different from what you intended. Local scans, English and Nepali warnings.",
   "icons": {
     "16": "icons/icon16.png",
@@ -21,7 +21,7 @@
   "permissions": [
     "storage",
     "webNavigation",
-    "notifications"
+    "notifications", "tts", "offscreen"
   ],
   "host_permissions": [
     "http://*/*",

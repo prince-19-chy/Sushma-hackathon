@@ -1,12 +1,8 @@
 // SHIVAX configuration: scoring weights, risk bands, brands and limits.
 // Every number here is a heuristic weight, not a measured probability.
 const SHIVAXConfig = {
-  VERSION: '0.1.0',
+  VERSION: '0.1.6',
   PRODUCT: 'SHIVAX Intent Firewall',
-
-  // Optional backend (never required to use the extension)
-  API_URLS: ['http://localhost:3000'],
-  ENABLE_BACKEND: false,
 
   DEFAULT_LANGUAGE: 'en',
 

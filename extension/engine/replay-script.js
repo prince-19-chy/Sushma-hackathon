@@ -201,8 +201,8 @@ const SHIVAXReplay = {
     return {
       title: t('SHIVAX Scam Replay', 'SHIVAX \u0938\u094d\u0915\u094d\u092f\u093e\u092e \u0930\u093f\u092a\u094d\u0932\u0947'),
       subtitle: t(
-        'Animated walkthrough of what this page is asking and what could happen. Risk score ' + risk.score + '/100: ' + bandLabel + '.',
-        '\u092f\u094b \u092a\u0947\u091c\u0932\u0947 \u0915\u0947 \u092e\u093e\u0917\u094d\u092f\u094b \u0930 \u0915\u0947 \u0939\u0941\u0928 \u0938\u0915\u094d\u091b \u092d\u0928\u094d\u0928\u0947 \u091a\u093f\u0924\u094d\u0930\u0923\u0964 \u091c\u094b\u0916\u093f\u092e \u0938\u094d\u0915\u094b\u0930 ' + risk.score + '/100: ' + bandLabel + '\u0964'
+        'What this page is asking and what could happen. ' + bandLabel + '.',
+        'पेजले के मागेको छ र के हुन सक्छ। ' + bandLabel + '।'
       ),
       language: lang,
       stages: [stage1, stage2, stage3, stage4, stage5],

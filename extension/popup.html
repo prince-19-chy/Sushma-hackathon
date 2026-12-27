@@ -10,7 +10,7 @@
   <div id="app">
     <header class="app-header">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">SX</div>
+        <div class="brand-mark" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 5v6q0 7 9 11 9-4 9-11V5z M14 6l-6 6h7l-5 5"/></svg></div>
         <div>
           <h1 class="brand-name">SHIVAX</h1>
           <p class="brand-sub" data-i18n="intentFirewall">INTENT FIREWALL</p>
@@ -18,134 +18,66 @@
       </div>
       <div class="header-tools">
         <button type="button" id="lang-toggle" class="pill-btn" aria-label="Switch language">नेपाली</button>
-        <div class="status-pill" id="server-status" title="Optional backend status">
-          <span class="status-dot" id="status-dot"></span>
-          <span id="status-text">Local mode</span>
-        </div>
       </div>
     </header>
 
     <main id="main-content">
-      <!-- 1. Overview -->
-      <section id="screen-overview" class="screen active" aria-label="Overview">
-        <div id="loading-state" class="state">
-          <div class="spinner" aria-hidden="true"></div>
+      <!-- 1. Home -->
+      <section id="screen-overview" class="screen active" aria-label="Home">
+        <div id="loading-state" role="status" class="state">
+          <div class="scan-orbit" aria-hidden="true"><i></i></div>
           <p class="state-text" data-i18n="analyzing">Checking this page locally…</p>
           <p class="state-subtext" id="loading-detail"></p>
         </div>
 
-        <div id="error-state" class="state hidden">
+        <div id="error-state" role="alert" class="state hidden">
           <div class="error-icon" aria-hidden="true">!</div>
           <p class="state-text" id="error-message">This page cannot be analyzed.</p>
           <p class="state-subtext" data-i18n="errorHint">Open a normal website and try again.</p>
         </div>
 
         <div id="result-state" class="hidden">
-          <div class="domain-card">
-            <div class="domain-info">
-              <p class="eyebrow" data-i18n="currentDomain">CURRENT DOMAIN</p>
-              <p class="domain-value" id="domain-display">-</p>
-            </div>
-            <span class="scan-status" id="scan-status" data-i18n="scanned">Scan complete</span>
-          </div>
-
-          <div class="risk-hero">
-            <div class="risk-ring" id="risk-ring">
-              <svg viewBox="0 0 120 120" class="risk-svg" aria-hidden="true">
-                <circle cx="60" cy="60" r="52" class="ring-bg"></circle>
-                <circle cx="60" cy="60" r="52" class="ring-fill" id="risk-circle"></circle>
+          <article id="verdict" class="verdict" aria-live="polite">
+            <div class="domain-card"><bdi id="domain-display" dir="ltr"></bdi><span id="scan-status"></span></div>
+            <div class="hero">
+              <svg class="crest" viewBox="0 0 120 120" aria-hidden="true">
+                <defs><linearGradient id="glaze" x2=".85" y2="1"><stop stop-color="#fff" stop-opacity=".89"/><stop offset=".38" stop-color="#fff" stop-opacity=".15"/><stop offset="1" stop-opacity=".32"/></linearGradient></defs>
+                <g fill="none" stroke="currentColor" stroke-opacity=".4"><circle cx="60" cy="60" r="55" stroke-dasharray="1 5"/><circle cx="60" cy="60" r="47"/><ellipse cx="60" cy="60" rx="59" ry="26" transform="rotate(-35 60 60)"/></g>
+                <g fill="currentColor"><circle cx="16" cy="78" r="3"/><circle cx="99" cy="33" r="3"/><path id="shield" d="M60 20 94 32v22q0 30-34 47Q26 84 26 54V32Z"/></g>
+                <use href="#shield" fill="url(#glaze)"/><path fill="#fff" opacity=".19" d="M60 20 26 32v22q0 30 34 47Z"/>
+                <g stroke="#171932" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"><path class="tick" d="m45 57 11 11 21-23"/><path class="bang" d="M60 42v19m0 12v.2"/></g>
               </svg>
-              <div class="ring-center">
-                <span class="risk-score" id="risk-score">-</span>
-                <span class="risk-max">/100</span>
-              </div>
+              <div><h2 id="risk-level"></h2><p id="risk-summary"></p></div>
             </div>
-            <div class="risk-copy">
-              <span class="risk-badge" id="risk-level">-</span>
-              <p class="risk-summary" id="risk-summary">-</p>
+          </article>
+          <section class="guidance">
+            <h3 data-i18n="recommendedAction"></h3><p id="recommendation-text"></p>
+            <div class="actions">
+              <button id="btn-replay" class="btn btn-primary" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v16l13-8z"/></svg><span data-i18n="scamReplay">Scam Replay</span></button>
+              <button id="btn-rescan" class="btn btn-secondary" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10a8.5 8.5 0 1 1 1 7M4 4v6h6"/></svg><span data-i18n="scanAgain">Scan again</span></button>
             </div>
-          </div>
-
-          <div class="card" id="intent-card">
-            <h3 class="card-title" data-i18n="intentFirewallTitle">INTENT FIREWALL</h3>
-            <div id="intent-body"></div>
-          </div>
-
-          <div class="section">
-            <h3 class="section-title" data-i18n="keyFindings">KEY FINDINGS</h3>
-            <div id="findings-list" class="list"></div>
-          </div>
-
-          <div class="section" id="positive-section">
-            <h3 class="section-title section-title-ok" data-i18n="positiveObservations">POSITIVE OBSERVATIONS</h3>
-            <div id="positive-list" class="list"></div>
-          </div>
-
-          <div class="card">
-            <h3 class="card-title" data-i18n="recommendedAction">RECOMMENDED ACTION</h3>
-            <p id="recommendation-text" class="body-text">-</p>
-          </div>
-
-          <div class="actions">
-            <button type="button" id="btn-rescan" class="btn btn-secondary" data-i18n="scanAgain">Scan again</button>
-            <button type="button" id="btn-full-analysis" class="btn btn-primary" data-i18n="viewFullAnalysis">View full analysis</button>
-          </div>
+          </section>
+          <details class="card" id="intent-card" open><summary data-i18n="intentFirewallTitle"></summary><div id="intent-body"></div></details>
+          <details class="card"><summary data-i18n="keyFindings"></summary><div id="findings-list"></div><p id="registration-detail" class="setting-desc" style="margin:0 15px 14px"></p></details>
         </div>
       </section>
 
-      <!-- 2. Full analysis -->
-      <section id="screen-full" class="screen" aria-label="Full analysis">
-        <h2 class="screen-title" data-i18n="fullAnalysis">Full Analysis</h2>
-        <div id="full-analysis-content" class="stack"></div>
-      </section>
-
-      <!-- 3. Scam Replay -->
+      <!-- 2. Scam Replay -->
       <section id="screen-replay" class="screen" aria-label="Scam Replay">
         <h2 class="screen-title" data-i18n="scamReplay">Scam Replay</h2>
         <div id="popup-replay" class="stack"></div>
       </section>
 
-      <!-- 4. History -->
-      <section id="screen-history" class="screen" aria-label="History">
-        <h2 class="screen-title" data-i18n="historyTitle">History</h2>
-        <div class="card" id="history-note">
-          <p class="body-text" data-i18n="historyPolicy">History is off by default. When you turn it on, SHIVAX stores only the domain, risk score, inferred action, kind and time. It never stores page text, passwords, codes or payment data.</p>
-        </div>
-        <div id="history-list" class="list"></div>
-        <button type="button" id="btn-clear-history" class="btn btn-secondary" data-i18n="clearHistory">Clear history</button>
-      </section>
-
-      <!-- 5. Settings -->
+      <!-- 3. Settings -->
       <section id="screen-settings" class="screen" aria-label="Settings">
         <h2 class="screen-title" data-i18n="settingsTitle">Settings</h2>
         <div class="settings-stack">
-          <div class="card">
-            <h3 class="card-title" data-i18n="languageTitle">LANGUAGE</h3>
-            <div class="setting-row">
-              <label class="setting-label" for="select-language" data-i18n="labelLanguage">Warning language</label>
-              <select id="select-language" class="select">
-                <option value="en">English</option>
-                <option value="ne">नेपाली</option>
-              </select>
-            </div>
-          </div>
 
           <div class="card">
             <h3 class="card-title" data-i18n="voiceTitle">VOICE ASSISTANT</h3>
             <div class="setting-row">
               <label class="setting-label" for="toggle-voice-muted" data-i18n="muteVoice">Mute automatic voice</label>
               <label class="toggle"><input type="checkbox" id="toggle-voice-muted"><span class="toggle-slider"></span></label>
-            </div>
-            <div class="setting-row spaced">
-              <label class="setting-label" for="select-voice-mode" data-i18n="voiceMode">When to speak</label>
-              <select id="select-voice-mode" class="select">
-                <option value="warning-only" data-i18n="warningOnly">Warnings only</option>
-                <option value="every-site" data-i18n="everySite">Every site summary</option>
-              </select>
-            </div>
-            <div class="setting-row spaced">
-              <label class="setting-label" for="toggle-site-summary" data-i18n="siteSummary">Speak a short summary on low-risk sites</label>
-              <label class="toggle"><input type="checkbox" id="toggle-site-summary"><span class="toggle-slider"></span></label>
             </div>
             <p class="setting-desc" data-i18n="voiceDesc">Uses your browser's speech voices and bundled offline audio. It never opens the microphone and never accepts a voice command as approval.</p>
             <button type="button" id="btn-test-voice" class="btn btn-secondary btn-small" data-i18n="testVoice">Test voice</button>
@@ -165,53 +97,42 @@
               <label class="setting-label" for="toggle-firewall" data-i18n="intentFirewallSetting">Intent Firewall</label>
               <label class="toggle"><input type="checkbox" id="toggle-firewall"><span class="toggle-slider"></span></label>
             </div>
-            <div class="setting-row spaced">
-              <label class="setting-label" for="toggle-beforetype" data-i18n="beforeType">Stop before you type (sensitive fields)</label>
-              <label class="toggle"><input type="checkbox" id="toggle-beforetype"><span class="toggle-slider"></span></label>
-            </div>
-            <div class="setting-row spaced">
-              <label class="setting-label" for="toggle-submit" data-i18n="submitReview">Review before submit</label>
-              <label class="toggle"><input type="checkbox" id="toggle-submit"><span class="toggle-slider"></span></label>
-            </div>
             <p class="setting-desc" data-i18n="beforeTypeDesc">Normal logins on low-risk pages are not interrupted. SHIVAX reads field metadata only, never what you type.</p>
           </div>
 
           <div class="card">
-            <h3 class="card-title" data-i18n="backendTitle">OPTIONAL BACKEND</h3>
-            <div class="setting-row">
-              <label class="setting-label" for="toggle-backend" data-i18n="backendEnrichment">Backend enrichment</label>
-              <label class="toggle"><input type="checkbox" id="toggle-backend"><span class="toggle-slider"></span></label>
-            </div>
-            <p class="setting-desc" data-i18n="backendDesc">Off by default. When on, the full page address is sent to your SHIVAX backend for RDAP, TLS certificate and redirect observations, plus Safe Browsing if configured. The extension works without it.</p>
-            <p class="setting-desc" id="backend-status-detail"></p>
-          </div>
-
-          <div class="card">
             <h3 class="card-title" data-i18n="privacyTitle">PRIVACY AND LEARNING</h3>
+            <div class="setting-row"><label class="setting-label" for="toggle-learn" data-i18n="learnSites">Remember frequent sites locally</label><label class="toggle"><input type="checkbox" id="toggle-learn"><span class="toggle-slider"></span></label></div>
+            <div class="setting-row"><label class="setting-label" for="toggle-rdap" data-i18n="domainLookup">Public domain registration lookup</label><label class="toggle"><input type="checkbox" id="toggle-rdap"><span class="toggle-slider"></span></label></div>
+            <p class="setting-desc" data-i18n="lookupPrivacy">Optional lookup sends only the estimated registered domain to a public registry. Used on future navigations.</p>
             <div class="setting-row">
-              <label class="setting-label" for="toggle-history" data-i18n="historyOptIn">Save scan and replay history (opt-in)</label>
+              <label class="setting-label" for="toggle-history" data-i18n="historyOptIn">Save high-risk incidents</label>
               <label class="toggle"><input type="checkbox" id="toggle-history"><span class="toggle-slider"></span></label>
             </div>
             <p class="setting-desc" data-i18n="privacyDesc">Everything runs locally by default. SHIVAX never stores passwords, OTPs, card numbers, private messages or field values. History is limited to 50 entries and can be cleared at any time.</p>
             <button type="button" id="btn-clear-all" class="btn btn-secondary btn-small" data-i18n="clearAllData">Clear all SHIVAX data</button>
           </div>
-
+          <details class="card"><summary data-i18n="historyTitle">History</summary>
+        <div class="card" id="history-note">
+          <p class="body-text" data-i18n="historyPolicy">History is off by default. When you turn it on, SHIVAX stores only the domain, risk score, inferred action, kind and time. It never stores page text, passwords, codes or payment data.</p>
+        </div>
+        <div id="history-list" class="list"></div>
+        <button type="button" id="btn-clear-history" class="btn btn-secondary" data-i18n="clearHistory">Clear history</button>
+          </details>
           <div class="card">
             <h3 class="card-title" data-i18n="aboutTitle">ABOUT SHIVAX</h3>
             <p class="body-text" data-i18n="aboutText">SHIVAX Intent Firewall helps you see when a website asks you to authorize something different from what you intended. It works fully offline after installation.</p>
-            <p class="setting-desc" data-i18n="aboutDisclaimer">Risk scores are heuristic indicators, not measured probabilities. The local AI model is advisory. SHIVAX does not guarantee that a site is safe.</p>
-            <p class="setting-desc" id="version-text">Version 0.1.0</p>
+            <p class="setting-desc" data-i18n="aboutDisclaimer">The local AI model is advisory. SHIVAX does not guarantee that a site is safe.</p>
+            <p class="setting-desc" id="version-text">Version 0.1.6</p>
           </div>
         </div>
       </section>
     </main>
 
     <nav class="bottom-nav" id="bottom-nav" aria-label="Main navigation" role="tablist">
-      <button type="button" class="nav-btn active" role="tab" aria-selected="true" data-screen="overview" data-i18n="navOverview">Overview</button>
-      <button type="button" class="nav-btn" role="tab" aria-selected="false" data-screen="full" data-i18n="navFull">Analysis</button>
-      <button type="button" class="nav-btn" role="tab" aria-selected="false" data-screen="replay" data-i18n="navReplay">Replay</button>
-      <button type="button" class="nav-btn" role="tab" aria-selected="false" data-screen="history" data-i18n="navHistory">History</button>
-      <button type="button" class="nav-btn" role="tab" aria-selected="false" data-screen="settings" data-i18n="navSettings">Settings</button>
+      <button type="button" class="nav-btn active" role="tab" aria-selected="true" data-screen="overview" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-8 9 8v10H3z M9 20v-7h6v7"/></svg><span data-i18n="navOverview">Home</span></button>
+      <button type="button" class="nav-btn" role="tab" aria-selected="false" data-screen="replay" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6M11 9l5 3-5 3z"/></svg><span data-i18n="navReplay">Scam Replay</span></button>
+      <button type="button" class="nav-btn" role="tab" aria-selected="false" data-screen="settings" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h7m4 0h5M4 17h5m4 0h7M15 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M13 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg><span data-i18n="navSettings">Settings</span></button>
     </nav>
   </div>
 
@@ -229,7 +150,6 @@
   <script src="engine/ai-model.js"></script>
   <script src="engine/context-analyzer.js"></script>
   <script src="engine/intent-engine.js"></script>
-  <script src="api.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

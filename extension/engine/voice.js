@@ -6,8 +6,6 @@ const SHIVAXVoice = {
   _settings: {
     muted: false,
     language: 'en',
-    mode: 'warning-only', // 'warning-only' | 'every-site'
-    siteSummary: false,
     audioBase: '',
     volume: 1
   },
@@ -23,8 +21,6 @@ const SHIVAXVoice = {
     const s = settings || {};
     if (s.muted !== undefined) this._settings.muted = !!s.muted;
     if (s.language) this._settings.language = s.language === 'ne' ? 'ne' : 'en';
-    if (s.mode) this._settings.mode = s.mode;
-    if (s.siteSummary !== undefined) this._settings.siteSummary = !!s.siteSummary;
     if (s.audioBase !== undefined) this._settings.audioBase = s.audioBase;
     if (s.synth !== undefined) this._synthOverride = s.synth;
     if (s.audioPlayer !== undefined) this._audioPlayerOverride = s.audioPlayer;
@@ -70,7 +66,6 @@ const SHIVAXVoice = {
 
   fallbackFile(type) {
     if (type === 'mismatch') return 'voice-mismatch-en.mp3';
-    if (type === 'safe') return 'voice-safe-en.mp3';
     return 'voice-warning-en.mp3';
   },
 
@@ -114,15 +109,10 @@ const SHIVAXVoice = {
     }
     const risk = analysis && analysis.risk;
     if (risk) {
-      if (type === 'safe') {
-        return ne
-          ? 'SHIVAX \u0932\u0947 \u0917\u092e\u094d\u092d\u0940\u0930 \u092e\u093f\u0932\u0928\u094d\u0928\u0924\u093e \u092d\u0947\u091f\u093e\u090f\u0928\u0964 \u0915\u0947\u0939\u0940 \u0932\u0947\u0916\u094d\u0928\u0941 \u0905\u0917\u093f \u0935\u0947\u092c\u0938\u093e\u0907\u091f\u0915\u094b \u0920\u0947\u0917\u093e\u0928\u093e \u091c\u093e\u0901\u091a \u0917\u0930\u094d\u0928\u0941\u0939\u094b\u0938\u094d\u0964'
-          : 'SHIVAX found no serious mismatch. Check the website address before you enter anything.';
-      }
       const top = (risk.awardedIndicators || [])[0];
       return ne
         ? risk.band.labelNe + '\u0964 ' + (top ? top.labelNe + '\u0964 ' : '') + risk.recommendedAction.ne
-        : risk.band.label + ' with a risk score of ' + risk.score + ' out of 100. ' + (top ? top.label + '. ' : '') + risk.recommendedAction.en;
+        : risk.band.label + '. ' + (top ? top.label + '. ' : '') + risk.recommendedAction.en;
     }
     return '';
   },
@@ -136,7 +126,7 @@ const SHIVAXVoice = {
     const text = lang === 'ne' ? (opts.ne || opts.en || '') : (opts.en || opts.ne || '');
     if (!text) return { spoken: false, mode: 'none', reason: 'empty' };
     if (this._settings.muted && !force) return { spoken: false, mode: 'none', reason: 'muted' };
-    if (this._settings.mode === 'warning-only' && type === 'site-summary' && !force && !this._settings.siteSummary) {
+    if (type !== 'warning' && type !== 'mismatch') {
       return { spoken: false, mode: 'none', reason: 'warning-only-mode' };
     }
     const now = Date.now();

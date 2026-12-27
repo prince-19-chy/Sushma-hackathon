@@ -85,6 +85,7 @@ const SHIVAXIntentEngine = {
       const m = regex.exec(text);
       if (m) promises.push({ type: type, text: SHIVAXUtils.truncate(m[0], 100) });
     };
+    add('offer', /\b(?:free coupon|discounted subscription|cheap premium|claim coupon|redeem coupon|premium deal)\b|फ्री कुपन|सस्तो प्रिमियम|सदस्यता छुट/gi);
     add('cashback', /\bcash[\s-]?back\b|\u0915\u094d\u092f\u093e\u0938\u092c\u094d\u092f\u093e\u0915/gi);
     add('prize', /\b(you('ve| have)? won|congratulations|lottery|prize|jackpot)\b|\u092a\u0941\u0930\u0938\u094d\u0915\u093e\u0930|\u0932\u091f\u0930\u0940|\u092c\u0927\u093e\u0908/gi);
     add('refund', /\brefund\b|\u0930\u093f\u092b\u0928\u094d\u0921|\u0930\u0915\u092e \u092b\u093f\u0930\u094d\u0924\u093e/gi);
@@ -380,8 +381,8 @@ const SHIVAXIntentEngine = {
     const risk = SHIVAXScanner.getRiskScore({
       url: context.url,
       urlAnalysis: urlAnalysis,
+      registration: options.registration,
       pageAnalysis: pageAnalysis,
-      backend: options.backend || null,
       manipulation: intentAnalysis.manipulation,
       intent: { riskIndicators: intentAnalysis.riskIndicators, authorization: intentAnalysis.authorization },
       ai: ai

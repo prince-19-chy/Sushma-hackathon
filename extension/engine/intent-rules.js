@@ -123,10 +123,21 @@ const SHIVAXIntentRules = {
       label: 'Claiming a prize',
       labelNe: '\u092a\u0941\u0930\u0938\u094d\u0915\u093e\u0930 \u0926\u093e\u092c\u0940 \u0917\u0930\u094d\u0928\u0947',
       patterns: [
-        /\b(claim|win|won|release|get)\b.{0,30}\b(prize|reward|gift|iphone|lottery|voucher|jackpot|inam)\b/gi,
+        /\b(?:redeem|free|claim)\s+(?:a |your )?coupon\b/gi,
+        /(निःशुल्क|फ्री|दाबी).{0,15}कुपन/gu,
+        /\b(claim|win|won|release|get)\b.{0,30}\b(prize|reward|gift|iphone|lottery|voucher|coupon|jackpot|inam)\b/gi,
         /\b(prize|reward|gift|lottery|voucher|jackpot)\b.{0,25}\b(claim|won|win|release)\b/gi,
         /(पुरस्कार|इनाम|उपहार|लटरी|जित).{0,25}(दाबी|पाउन|जित|लिन|पठाउन)/gu,
         /\b(puraskar|inam|lottery|prize|uphar)\b.{0,20}\b(dabi|garnuhos|paun|jit|linu)\b/gi
+      ]
+    },
+    {
+      id: 'buy_subscription', label: 'Buying a subscription', labelNe: 'सदस्यता किन्दै',
+      patterns: [
+        /\b(?:buy|purchase|activate|renew|get|cheap|discounted)\b.{0,35}\b(?:subscription|premium|membership)\b/gi,
+        /\b(?:subscription|premium|membership)\b.{0,25}\b(?:discount|offer|deal|activation)\b/gi,
+        /(सदस्यता|प्रिमियम).{0,25}(किन्न|छुट|सक्रिय|अफर)/gu,
+        /\b(?:sasto|discount)\b.{0,25}\b(?:subscription|premium)\b/gi
       ]
     },
     {
@@ -167,6 +178,7 @@ const SHIVAXIntentRules = {
     reset_password: { password_reset: 'ok', login: 'caution', device_registration: 'caution', account_linking: 'high', payment: 'critical', other: 'caution' },
     register_device: { device_registration: 'ok', login: 'caution', account_linking: 'caution', password_reset: 'high', payment: 'high', other: 'caution' },
     update_kyc: { login: 'ok', device_registration: 'ok', account_linking: 'caution', password_reset: 'high', payment: 'critical', other: 'caution' },
+    buy_subscription: {payment:'ok', login:'caution', password_reset:'critical', device_registration:'critical', account_linking:'critical', other:'caution'},
     request_refund: { login: 'caution', payment: 'caution', password_reset: 'critical', device_registration: 'critical', account_linking: 'critical', other: 'high' }
   },
 
@@ -180,6 +192,7 @@ const SHIVAXIntentRules = {
     reset_password: { password: 'ok', otp: 'ok', email: 'ok' },
     register_device: { otp: 'ok', phone: 'ok', email: 'ok', password: 'caution' },
     update_kyc: { citizenship: 'ok', passport: 'ok', personal_id: 'ok', otp: 'ok', bank_info: 'caution', password: 'caution', payment_card: 'high', cvv: 'critical' },
+    buy_subscription: {payment_card:'ok', cvv:'ok', otp:'caution', password:'high', wallet_pin:'high', bank_info:'caution'},
     request_refund: { bank_info: 'ok', otp: 'caution', password: 'high', payment_card: 'caution', cvv: 'critical', wallet_pin: 'critical', email: 'ok' }
   },
 

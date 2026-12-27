@@ -1,7 +1,7 @@
 // SHIVAX background service worker.
-// Automatic per-navigation URL scan, per-tab badge, optional backend enrichment,
+// Automatic per-navigation URL scan, per-tab badge, 
 // and validated message handling. Page scripts can never call these actions.
-importScripts('engine/utils.js', 'engine/config.js', 'engine/scanner.js', 'api.js');
+importScripts('engine/utils.js', 'engine/config.js', 'engine/scanner.js', 'engine/domain-intel.js');
 
 const tabStates = {};        // tabId -> state
 const notified = {};         // dedupe notifications
@@ -10,7 +10,7 @@ const ALLOWED_LEVELS = ['low', 'caution', 'high', 'critical'];
 const ALLOWED_KINDS = ['scan', 'replay'];
 const ALLOWED_INTENTS = [
   'receive_money', 'claim_cashback', 'login', 'make_payment', 'reset_password',
-  'register_device', 'update_kyc', 'claim_prize', 'request_refund', 'uncertain', 'other'
+  'register_device', 'update_kyc', 'claim_prize', 'request_refund', 'buy_subscription', 'uncertain', 'other'
 ];
 
 function isInternalUrl(url) {
@@ -34,9 +34,9 @@ function getSettings() {
     chrome.storage.local.get({
       autoProtect: true,
       showAlerts: true,
-      enableBackend: false,
+      voiceMuted: false,
       language: 'en',
-      historyEnabled: false
+      historyEnabled: false, learnSites: true, domainLookup: false
     }, resolve);
   });
 }
@@ -51,7 +51,7 @@ function setBadge(tabId, text, color) {
 function updateBadgeForRisk(tabId, risk) {
   if (!risk) { setBadge(tabId, '', '#000000'); return; }
   const level = risk.level;
-  if (level === 'low') setBadge(tabId, '\u2713', '#0f9d76');
+  if (level === 'low') setBadge(tabId, '', '#0f9d76');
   else if (level === 'caution') setBadge(tabId, '!', '#c8820f');
   else if (level === 'high') setBadge(tabId, '!!', '#e0621f');
   else setBadge(tabId, '\u2715', '#d9364a');
@@ -73,7 +73,7 @@ function publicState(state) {
     domain: state.domain,
     risk: state.risk,
     scanning: state.scanning,
-    backendStatus: state.backendStatus,
+    familiar: !!state.familiar, registration: state.registration || null,
     updatedAt: state.updatedAt
   };
 }
@@ -85,10 +85,10 @@ function notifyIfRisky(tabId, url, risk, domain, language) {
   notified[key] = true;
   try {
     const ne = language === 'ne';
-    const title = ne ? 'SHIVAX: \u092e\u093e\u0930\u094d\u0915\u093e \u0909\u091a\u094d\u091a \u091c\u094b\u0916\u093f\u092e' : 'SHIVAX: High risk website';
+    const title = 'SHIVAX · ' + (ne ? risk.band.labelNe : risk.band.label);
     const message = ne
-      ? (domain || url) + ' \u0915\u094b \u091c\u094b\u0916\u093f\u092e \u0938\u094d\u0915\u094b\u0930 ' + risk.score + '/100 \u0939\u094b\u0964 \u092a\u0947\u091c \u0916\u094b\u0932\u0947\u0930 \u0939\u0947\u0930\u094d\u0928\u0941\u0939\u094b\u0938\u094d\u0964'
-      : (domain || url) + ' has a risk score of ' + risk.score + '/100. Open the page to review before you type anything.';
+      ? domain + ' — ' + risk.recommendedAction.ne
+      : domain + ' — ' + risk.recommendedAction.en;
     chrome.notifications.create('shivax-risk-' + tabId + '-' + Date.now(), {
       type: 'basic',
       iconUrl: 'icons/icon128.png',
@@ -103,16 +103,18 @@ function buildRiskForTab(state) {
   const pageSummary = state.pageSummary || null;
   const input = {
     url: state.url,
+    registration: state.registration,
     urlAnalysis: state.urlAnalysis,
     pageAnalysis: pageSummary ? pageSummary.pageAnalysis : null,
     manipulation: pageSummary ? pageSummary.manipulation : null,
     intent: pageSummary ? pageSummary.intent : null,
     ai: pageSummary ? pageSummary.ai : null,
-    backend: state.backendData || null
   };
   return SHIVAXScanner.getRiskScore(input);
 }
 
+let visitQueue = Promise.resolve();
+let rdapQueue = Promise.resolve();
 async function analyzeTab(tabId, url) {
   if (isInternalUrl(url)) {
     delete tabStates[tabId];
@@ -133,8 +135,7 @@ async function analyzeTab(tabId, url) {
     domain: SHIVAXUtils.extractDomain(url) || '',
     urlAnalysis: urlAnalysis,
     pageSummary: null,
-    backendData: null,
-    backendStatus: { enabled: !!settings.enableBackend, available: null, reason: null },
+    registration: settings.domainLookup ? { status:'pending' } : null,
     risk: null,
     scanning: true,
     updatedAt: Date.now()
@@ -148,30 +149,35 @@ async function analyzeTab(tabId, url) {
   updateBadgeForRisk(tabId, state.risk);
   pushTabState(tabId);
   notifyIfRisky(tabId, url, state.risk, state.domain, settings.language);
-
-  if (settings.enableBackend) {
-    let backend = null;
-    try {
-      backend = await SHIVAXAPI.analyzeURL(url);
-    } catch (e) {
-      backend = { available: false, reason: 'Backend request failed' };
-    }
-    const current = tabStates[tabId];
-    if (!current || current.url !== url) return;
-    if (backend && backend.available) {
-      current.backendData = backend;
-      current.backendStatus = { enabled: true, available: true, reason: null };
-    } else {
-      current.backendData = null;
-      current.backendStatus = { enabled: true, available: false, reason: (backend && (backend.reason || backend.error)) || 'Backend not reachable' };
-    }
-    current.risk = buildRiskForTab(current);
-    current.updatedAt = Date.now();
-    updateBadgeForRisk(tabId, current.risk);
-    pushTabState(tabId);
-    const latest = await getSettings();
-    notifyIfRisky(tabId, url, current.risk, current.domain, latest.language);
+  if (settings.learnSites) {
+    const host = new URL(url).hostname;
+    const task = visitQueue.then(() => SHIVAXDomainIntel.remember(host));
+    visitQueue = task.catch(()=>false);
+    task.then(familiar => {
+      if (tabStates[tabId] !== state) return;
+      state.familiar = familiar;
+      pushTabState(tabId);
+    }).catch(()=>{});
   }
+  if (settings.domainLookup && urlAnalysis.rootDomain) {
+    state.registration = {status:'pending'};
+    const lookup = rdapQueue.then(async () => {
+      if (!(await getSettings()).domainLookup || tabStates[tabId] !== state) return {status:'unavailable'};
+      return SHIVAXDomainIntel.lookup(urlAnalysis.rootDomain);
+    });
+    rdapQueue = lookup.catch(()=>{});
+    lookup.then(registration => {
+      if (tabStates[tabId] !== state) return;
+      state.registration = registration;
+      state.risk = buildRiskForTab(state);
+      if (state.risk.level !== 'low') stopReport(tabId);
+      updateBadgeForRisk(tabId, state.risk);
+      pushTabState(tabId);
+      notifyIfRisky(tabId,url,state.risk,state.domain,settings.language);
+    }).catch(()=>{});
+  }
+
+
 }
 
 function clampStr(v, max) {
@@ -264,6 +270,72 @@ function sanitizePageSummary(payload) {
   return { pageAnalysis: pageAnalysis, manipulation: manipulation, intent: intent, ai: ai };
 }
 
+// Only the extension determines what can be spoken. Never accept page text.
+let speaking = null;
+let creatingPlayer = null;
+function stopReport(tabId) {
+  if (!speaking || speaking.id !== tabId) return;
+  const job = speaking;
+  speaking = null;
+  if (job.tts) chrome.tts.stop();
+  if (job.audio) chrome.runtime.sendMessage({type:'STOP_CHECKED_AUDIO'}).catch(()=>{});
+}
+async function playReport(sender) {
+  const id = sender.tab.id;
+  const state = tabStates[id];
+  if (!state?.pageSummary || state.risk?.level !== 'low' || state.url !== sender.url ||
+      !sender.tab.active || state.reported) return;
+  if (speaking) stopReport(speaking.id);
+  const job = speaking = {id};
+  state.reported = true;
+  function current() {
+    return speaking === job && state === tabStates[id] && state.risk?.level === 'low';
+  }
+  const s = await getSettings();
+  if (!current() || !s.autoProtect || !s.showAlerts || s.voiceMuted) return;
+  async function fallback() {
+    if (!current() || job.audio) return;
+    job.audio = true;
+    job.tts = false;
+    try {
+      if (!creatingPlayer) {
+        creatingPlayer = (async () => {
+          const url = chrome.runtime.getURL('player.html');
+          const existing = chrome.runtime.getContexts
+            ? (await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT'],documentUrls:[url]})).length
+            : (await clients.matchAll({includeUncontrolled:true})).some(c=>c.url===url);
+          if (!existing) await chrome.offscreen.createDocument({
+            url:'player.html', reasons:['AUDIO_PLAYBACK'],
+            justification:'Play the bundled local scan report when no device voice is available.'
+          });
+        })().finally(()=>{ creatingPlayer = null; });
+      }
+      await creatingPlayer;
+      if (current()) await chrome.runtime.sendMessage({type:'PLAY_CHECKED_AUDIO'});
+    } catch (_) { /* The visible result remains available. */ }
+  }
+  try {
+    const lang = s.language === 'ne' ? 'ne' : 'en';
+    const voices = await chrome.tts.getVoices();
+    const voice = voices.find(v=>!v.remote && v.voiceName && v.lang?.split('-')[0]===lang);
+    if (!current()) return;
+    if (!voice) return fallback();
+    job.tts = true;
+    await chrome.tts.speak(lang==='ne' ? 'सुरक्षित ब्राउजिङ सक्रिय छ। स्पष्ट जोखिम देखिएन।'
+      : 'Safe browsing is active. No obvious threats detected.', {
+      voiceName:voice.voiceName, lang:voice.lang, rate:1.03,
+      onEvent(event) {
+        if (!current()) return;
+        if (event.type==='error') fallback();
+        if (['end','cancelled','interrupted'].includes(event.type)) speaking=null;
+      }
+    });
+  } catch (_) { await fallback(); }
+}
+chrome.tabs.onActivated.addListener(({tabId})=>{
+  if (speaking && speaking.id!==tabId) stopReport(speaking.id);
+});
+
 // ---- Message router ----
 chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   if (!message || typeof message !== 'object' || typeof message.type !== 'string') return false;
@@ -273,6 +345,13 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   }
 
   switch (message.type) {
+    case 'STOP_SCAN_REPORT':
+      if (sender.tab && sender.frameId === 0) stopReport(sender.tab.id);
+      return false;
+    case 'SPEAK_SCAN_REPORT':
+      if (!sender.tab || sender.frameId !== 0) return false;
+      playReport(sender).then(()=>sendResponse({ok:true}),()=>sendResponse({ok:false}));
+      return true;
     case 'GET_TAB_INFO': {
       if (!isExtensionPage(sender)) { sendResponse({ success: false, error: 'Forbidden' }); return false; }
       const reply = function (tab) {
@@ -336,11 +415,12 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
       if (!sender.tab) { sendResponse({ success: false, error: 'Forbidden' }); return false; }
       const tabId = sender.tab.id;
       const state = tabStates[tabId];
-      if (!state) { sendResponse({ success: false, error: 'Tab not tracked' }); return false; }
+      if (!state || (sender.url && state.url !== sender.url)) { sendResponse({ success: false, error: 'Tab not tracked' }); return false; }
       const summary = sanitizePageSummary(message.payload);
       if (!summary) { sendResponse({ success: false, error: 'Invalid payload' }); return false; }
       state.pageSummary = summary;
       state.risk = buildRiskForTab(state);
+      if (state.risk.level !== 'low') stopReport(tabId);
       state.updatedAt = Date.now();
       updateBadgeForRisk(tabId, state.risk);
       pushTabState(tabId);
@@ -354,6 +434,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     case 'SAVE_HISTORY': {
       const d = message.data && typeof message.data === 'object' ? message.data : null;
       if (!d) { sendResponse({ success: false, error: 'Invalid entry' }); return false; }
+      if (!['high','critical'].includes(d.level)) { sendResponse({ success: true }); return false; }
       const entry = {
         domain: clampStr(d.domain, 200).replace(/[^a-z0-9.\-:\[\]]/gi, ''),
         score: clampNum(d.score, 0, 100, 0),
@@ -398,6 +479,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 // ---- Automatic navigation scan ----
 chrome.webNavigation.onCommitted.addListener(function (details) {
   if (details.frameId !== 0) return;
+  stopReport(details.tabId);
   analyzeTab(details.tabId, details.url);
 });
 
@@ -408,11 +490,13 @@ chrome.webNavigation.onErrorOccurred.addListener(function (details) {
 });
 
 chrome.tabs.onRemoved.addListener(function (tabId) {
+  stopReport(tabId);
   delete tabStates[tabId];
 });
 
 chrome.storage.onChanged.addListener(function (changes) {
-  if (changes.autoProtect || changes.enableBackend) {
+  if (speaking && (changes.voiceMuted?.newValue || changes.autoProtect?.newValue === false || changes.showAlerts?.newValue === false)) stopReport(speaking.id);
+  if (changes.autoProtect) {
     chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
       if (tabs && tabs[0] && !isInternalUrl(tabs[0].url)) analyzeTab(tabs[0].id, tabs[0].url);
     });

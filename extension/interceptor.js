@@ -12,8 +12,8 @@
   const runtime = (typeof globalThis !== 'undefined' ? globalThis : window).SHIVAXRuntime = (typeof globalThis !== 'undefined' ? globalThis : window).SHIVAXRuntime || {};
   if (!runtime.settings) {
     runtime.settings = {
-      autoProtect: true, showAlerts: true, intentFirewallEnabled: true, beforeTypeProtection: true,
-      submitReviewEnabled: true, language: 'en', voiceMuted: false, voiceMode: 'warning-only', voiceSiteSummary: false
+      autoProtect: true, showAlerts: true, intentFirewallEnabled: true,
+      language: 'en', voiceMuted: false
     };
   }
 
@@ -27,12 +27,8 @@
     try {
       chrome.storage.local.get({
         intentFirewallEnabled: true,
-        beforeTypeProtection: true,
-        submitReviewEnabled: true,
         language: 'en',
         voiceMuted: false,
-        voiceMode: 'warning-only',
-        voiceSiteSummary: false
       }, function (r) {
         Object.assign(runtime.settings, r);
       });
@@ -51,7 +47,7 @@
     const analysis = SHIVAXIntentEngine.analyzeContext(context, {
       userIntentId: selection.intentId || null,
       otpPurposeId: selection.otpPurposeId || null,
-      includeDemoBrands: false
+      includeDemoBrands: false, registration: runtime.registration
     });
     runtime.lastContext = context;
     runtime.lastAnalysis = analysis;
@@ -77,7 +73,7 @@
 
   function nonLoginOfferIntent(analysis) {
     const id = analysis && analysis.intentAnalysis && analysis.intentAnalysis.intent && analysis.intentAnalysis.intent.expectedId;
-    return ['claim_cashback', 'claim_prize', 'receive_money', 'request_refund'].indexOf(id) !== -1;
+    return ['claim_cashback', 'claim_prize', 'receive_money', 'request_refund', 'buy_subscription'].indexOf(id) !== -1;
   }
 
   function shouldInterveneOnFocus(analysis, category) {
@@ -100,6 +96,7 @@
       return meta && meta.beforeTyping;
     });
     if (!sensitive && !dest.isExternal) return false;
+    if (fieldCategories.includes('otp') && nonLoginOfferIntent(analysis)) return true;
     if (risk.level === 'high' || risk.level === 'critical') return true;
     if (risk.score >= 30) return true;
     if (ia.authorization && ia.authorization.serious) return true;
@@ -155,10 +152,36 @@
     if (lockedField && e.target === lockedField) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
 
+  // Inspect the declared link before the page handles the click. Do not probe
+  // remote links or guess a JavaScript handler's eventual destination.
+  function reviewLink(event) {
+    if (!runtime.settings.intentFirewallEnabled || !runtime.settings.autoProtect || !event.isTrusted) return;
+    if (event.type === 'auxclick' && event.button !== 1) return;
+    const link = event.target?.closest?.('a[href], area[href]');
+    if (!link) return;
+    try { if (new URL(link.href).hostname === location.hostname) return; } catch (_) { return; }
+    let analysis;
+    try { analysis = getActiveAnalysis(); } catch (_) { return; }
+    const destination = link.href;
+    const target = SHIVAXScanner.assessLink(location.href,destination,
+      (link.textContent || '').slice(0,250),analysis.risk);
+    if (!target) return;
+    const ne = runtime.settings.language === 'ne';
+    const approved = window.confirm(ne
+      ? 'SHIVAX चेतावनी: यो लिङ्कले तपाईंलाई '+target.hostname+' मा लैजान्छ। अन्तिम गन्तव्य पुष्टि भएको छैन। जारी राख्ने?'
+      : 'SHIVAX warning: this link leads to '+target.hostname+'. The final destination is unverified. Continue?');
+    if (!approved || link.href !== destination) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }
+  window.addEventListener('click', reviewLink, true);
+  window.addEventListener('auxclick', reviewLink, true);
+
   // ---- Before-you-type protection ----
   document.addEventListener('focusin', function (e) {
     const settings = runtime.settings;
-    if (!settings.beforeTypeProtection || !settings.intentFirewallEnabled) return;
+    if (!settings.intentFirewallEnabled) return;
     const el = e.target;
     if (!el || !el.tagName || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
     if (modalOpen || lockedField) return;
@@ -293,7 +316,7 @@
     }
 
     const settings = runtime.settings;
-    if (!settings.submitReviewEnabled || !settings.intentFirewallEnabled) return;
+    if (!settings.intentFirewallEnabled) return;
     if (modalOpen) { e.preventDefault(); e.stopImmediatePropagation(); return; }
 
     let analysis;

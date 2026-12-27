@@ -189,6 +189,7 @@
           intentId: (analysis && analysis.intentAnalysis.intent.userIntentId) || null,
           otpPurposeId: null
         },
+        pauseUntil: 0,
         overrideChecked: false
       };
       this._mount();
@@ -200,6 +201,7 @@
       if (!this._state) return;
       const st = this._state;
       const cb = st.options && st.options.callbacks;
+      clearTimeout(st.pauseTimer);
       this._state = null;
       if (this._host && this._host.parentNode) this._host.parentNode.removeChild(this._host);
       this._host = null;
@@ -275,8 +277,36 @@
       return true;
     },
 
+    _startReviewPause() {
+      const st = this._state;
+      if (st.pauseUntil || !['type', 'submit'].includes(st.mode)) return;
+      if (!['high', 'critical'].includes(st.risk?.level) && !this._ia().authorization?.serious) return;
+      st.pauseUntil = Date.now() + 5000;
+    },
+
+    _updateReviewPause() {
+      const st = this._state;
+      clearTimeout(st.pauseTimer);
+      const remaining = st.pauseUntil - Date.now();
+      const note = this._shadow.querySelector('[data-review-pause]');
+      if (note) {
+        note.hidden = remaining <= 0;
+        const seconds = Math.ceil(remaining / 1000);
+        note.textContent = st.lang === 'ne'
+          ? 'हतार नगर्नुहोस्। अनुरोध र त्यसको उद्देश्य जाँच्नुहोस्। जारी राख्न ' + seconds + ' सेकेन्ड पर्खनुहोस्।'
+          : 'Take a moment to check what this request authorizes. Review the request for ' + seconds + 's before any permitted continuation.';
+      }
+      const button = this._shadow.querySelector('[data-svx="approve"]');
+      if (button) button.disabled = !this._canApprove();
+      if (remaining > 0) st.pauseTimer = setTimeout(() => {
+        if (this._state === st) this._updateReviewPause();
+      }, Math.min(remaining, 1000));
+    },
+
     _canApprove() {
-      return this._canProceedBase() && (!this._needsOverride() || this._state.overrideChecked);
+      const otp = this._ia().authorization?.otp;
+      if (otp?.established && otp.verdict === 'critical') return false;
+      return !(this._state.pauseUntil > Date.now()) && this._canProceedBase() && (!this._needsOverride() || this._state.overrideChecked);
     },
 
     _speakPayload(force) {
@@ -305,8 +335,8 @@
         ne = (auth.headline.ne || '') + ' ' + ((auth.explanation && auth.explanation.ne) || '') + ' ' + ((auth.recommendation && auth.recommendation.ne) || '');
         type = auth.serious ? 'mismatch' : 'warning';
       } else if (st.risk) {
-        en = 'Risk score ' + st.risk.score + ' out of 100. ' + st.risk.recommendedAction.en;
-        ne = 'जोखिम स्कोर ' + st.risk.score + '/100। ' + st.risk.recommendedAction.ne;
+        en = st.risk.band.label + '. ' + st.risk.recommendedAction.en;
+        ne = st.risk.band.labelNe + '। ' + st.risk.recommendedAction.ne;
       }
       const key = [st.mode, (st.analysis && st.analysis.context && st.analysis.context.hostname) || '', st.selection.otpPurposeId || 'none', (ia.intent && ia.intent.expectedId) || 'none', this._verdict()].join('|');
       return SHIVAXVoice.speak({ key: key, en: en, ne: ne, type: type, lang: lang, force: !!force });
@@ -315,9 +345,8 @@
     _autoSpeak() {
       const st = this._state;
       if (!st || st.mode === 'replay') return;
-      const verdict = this._verdict();
       const risk = st.risk;
-      const meaningful = verdict !== 'ok' || (risk && (risk.level === 'high' || risk.level === 'critical' || risk.level === 'caution'));
+      const meaningful = this._ia().authorization?.serious || (risk && (risk.level === 'high' || risk.level === 'critical'));
       if (meaningful) this._speakPayload(false);
     },
 
@@ -343,14 +372,17 @@
     _render() {
       const st = this._state;
       if (!st || !this._shadow) return;
+      this._startReviewPause();
       const html = '<style>' + styles() + '</style>' +
         '<div class="svx-overlay" data-svx-overlay="1">' +
         '<div class="svx-dialog" role="dialog" aria-modal="true" aria-labelledby="svx-dialog-title" tabindex="-1">' +
         this._renderHeader() +
+        (st.pauseUntil ? '<p class="svx-note" style="padding:8px 18px;color:#ffdf98" data-review-pause></p>' : '') +
         (st.view === 'replay' ? this._renderReplay() : this._renderMain()) +
         '</div></div>';
       this._shadow.innerHTML = html;
       this._bind();
+      this._updateReviewPause();
       try {
         const dialog = this._shadow.querySelector('.svx-dialog');
         if (dialog) dialog.focus({ preventScroll: true });
@@ -361,7 +393,7 @@
       const risk = this._state.risk;
       if (!risk || !risk.band) return '';
       const ne = this._state.lang === 'ne';
-      return '<span class="svx-ribbon svx-level-' + esc(risk.level) + '">' + (ne ? 'जोखिम ' : 'Risk ') + risk.score + '/100 · ' + esc(ne ? risk.band.labelNe : risk.band.label) + '</span>';
+      return '<span class="svx-ribbon svx-level-' + esc(risk.level) + '">' + esc(ne ? risk.band.labelNe : risk.band.label) + '</span>';
     },
 
     _renderHeader() {
@@ -497,20 +529,13 @@
       const ne = st.lang === 'ne';
       const risk = st.risk;
       if (!risk) return '';
-      const top = (risk.awardedIndicators || []).slice(0, 5);
+      const top = (risk.awardedIndicators || []).slice(0, 3);
       if (!top.length) return '';
-      let html = '<div class="svx-card"><p class="svx-card-title">' + (ne ? 'मुख्य संकेत' : 'Why this risk score') + '</p><ul class="svx-list">';
+      let html = '<div class="svx-card"><p class="svx-card-title">' + (ne ? 'मुख्य संकेत' : 'Why we warned you') + '</p><ul class="svx-list">';
       top.forEach(function (ind) {
-        html += '<li class="svx-finding"><span class="svx-dot ' + (ind.points >= 20 ? 'svx-dot-bad' : 'svx-dot-warn') + '"></span><span><strong>' + esc(ne ? ind.labelNe : ind.label) + '</strong> <span class="svx-muted">+' + ind.awardedPoints + '</span><div class="svx-evidence">' + esc(ind.explanation) + '</div></span></li>';
+        html += '<li class="svx-finding"><span class="svx-dot ' + (ind.points >= 20 ? 'svx-dot-bad' : 'svx-dot-warn') + '"></span><span><strong>' + esc(ne ? ind.labelNe : ind.label) + '</strong><div class="svx-evidence">' + esc(ind.explanation) + '</div></span></li>';
       });
       html += '</ul>';
-      if (risk.notChecked && risk.notChecked.length) {
-        html += '<p class="svx-note">' + (ne ? 'नचलेका जाँच: ' : 'Not checked: ') + esc(risk.notChecked.map(function (n) { return n.label; }).join(', ')) + '. ' + (ne ? 'नचलेको जानकारी अज्ञात मानिन्छ।' : 'Unknown information is shown as unknown.') + '</p>';
-      }
-      const ai = st.analysis && st.analysis.ai;
-      if (ai && ai.available) {
-        html += '<p class="svx-note">' + (ne ? 'स्थानीय AI सल्लाह: ' : 'Local AI advisory: ') + Math.round(ai.probability * 100) + '% ' + (ne ? 'स्क्याम ढाँचा' : 'scam-pattern score') + ' (' + esc(ai.modelVersion || '') + ', ' + (ne ? 'सल्लाह मात्र' : 'advisory only') + ')</p>';
-      }
       html += '</div>';
       return html;
     },
@@ -519,6 +544,9 @@
       const st = this._state;
       const ne = st.lang === 'ne';
       if (!this._needsOverride()) return '';
+      const otp = this._ia().authorization?.otp;
+      if (otp?.established && otp.verdict === 'critical')
+        return '<p class="svx-note">' + (ne ? 'कोडको उद्देश्य मेल खाएन। अनुरोध रोकिएको छ।' : 'This code purpose conflicts with your goal. The request stays blocked. Cancel and use the official service.') + '</p>';
       const label = st.mode === 'type'
         ? (ne ? 'म बुझ्छु कि यो जोखिमपूर्ण हुन सक्छ र म जे भए पनि जारी राख्न चाहन्छु।' : 'I understand this may be risky and I want to continue anyway.')
         : (ne ? 'म बुझ्छु कि यसले मेरो जानकारी जोखिमपूर्ण गन्तव्यमा पठाउन सक्छ।' : 'I understand this may send my information to a risky destination.');
@@ -801,20 +829,19 @@
       let inner = '<style>' + styles() + '</style>';
       if (level === 'caution') {
         inner += '<div class="svx-banner svx-banner-caution" role="status">' +
-          '<div class="svx-banner-text"><strong>' + (ne ? 'सावधान · जोखिम ' : 'Caution · risk ') + risk.score + '/100</strong>' + esc(summary) + '</div>' +
+          '<div class="svx-banner-text"><strong>' + esc(ne ? risk.band.labelNe : risk.band.label) + '</strong>' + esc(summary) + '</div>' +
           '<div class="svx-banner-actions"><button type="button" data-svx-warn="review">' + (ne ? 'हेर्नुहोस्' : 'Review') + '</button><button type="button" data-svx-warn="dismiss" aria-label="Dismiss">✕</button></div></div>';
       } else if (level === 'high') {
         inner += '<div class="svx-banner svx-banner-high" role="alert">' +
-          '<div class="svx-banner-text"><strong>' + (ne ? 'मार्का उच्च जोखिम · ' : 'High risk · ') + risk.score + '/100</strong>' + esc(summary) + ' — ' + esc(ne ? risk.recommendedAction.ne : risk.recommendedAction.en) + '</div>' +
+          '<div class="svx-banner-text"><strong>' + esc(ne ? risk.band.labelNe : risk.band.label) + '</strong>' + esc(summary) + ' — ' + esc(ne ? risk.recommendedAction.ne : risk.recommendedAction.en) + '</div>' +
           '<div class="svx-banner-actions"><button type="button" class="svx-b-primary" data-svx-warn="review">' + (ne ? 'समीक्षा गर्नुहोस्' : 'Review') + '</button><button type="button" data-svx-warn="dismiss" aria-label="Dismiss">✕</button></div></div>';
       } else {
         inner += '<div class="svx-block" role="alertdialog" aria-modal="true" aria-label="SHIVAX critical risk warning">' +
           '<div class="svx-block-card">' +
-          '<span class="svx-ribbon svx-level-critical">' + (ne ? 'अत्यधिक जोखिम · ' : 'Critical risk · ') + risk.score + '/100</span>' +
+          '<span class="svx-ribbon svx-level-critical">' + esc(ne ? risk.band.labelNe : risk.band.label) + '</span>' +
           '<h2>' + (ne ? 'यो पेज जोखिमपूर्ण देखिन्छ' : 'This page looks dangerous') + '</h2>' +
           '<p>' + (ne ? risk.band.labelNe : risk.band.label) + '. ' + esc(summary) + '.</p>' +
           '<p>' + esc(ne ? risk.recommendedAction.ne : risk.recommendedAction.en) + '</p>' +
-          '<p>' + (ne ? 'यो जोखिम स्कोर संकेत हो, नापिएको सम्भावना होइन।' : 'This risk score is a heuristic indicator, not a measured probability.') + '</p>' +
           '<div class="svx-block-actions">' +
           '<button type="button" class="svx-b-primary" data-svx-warn="leave">' + (ne ? 'यो पेज छोड्नुहोस्' : 'Leave this page') + '</button>' +
           '<button type="button" data-svx-warn="review">' + (ne ? 'SHIVAX मा समीक्षा गर्नुहोस्' : 'Review in SHIVAX') + '</button>' +
