@@ -1,0 +1,15 @@
+{
+  "timestamp": "2026-12-26T20:12:28.774Z",
+  "node": "v24.24.0",
+  "playwright": "1.62.1",
+  "chromium": "",
+  "extensionVersion": "0.1.0",
+  "fatal": "browserType.launchPersistentContext: Executable doesn't exist at /home/agent/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome\n╔════════════════════════════════════════════════════════════╗\n║ Looks like Playwright was just installed or updated.       ║\n║ Please run the following command to download new browsers: ║\n║                                                            ║\n║     npx playwright install                                 ║\n║                                                            ║\n║ <3 Playwright Team                                         ║\n╚════════════════════════════════════════════════════════════╝\n    at async main (/workspace/scratch/b95e0386b271/offer-guard/tests/browser/run.js:264:13)\n    at async /workspace/scratch/b95e0386b271/offer-guard/tests/browser/run.js:861:17",
+  "tests": [],
+  "summary": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "fatal": true
+  }
+}

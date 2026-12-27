@@ -1,21 +1,21 @@
 {
-  "name": "shivax-backend",
-  "version": "0.1.0",
+  "name": "shivax-intent-firewall",
+  "version": "0.1.8",
   "private": true,
-  "description": "Optional backend intelligence for the SHIVAX Intent Firewall browser extension (RDAP, TLS, redirects, Safe Browsing).",
-  "main": "server.js",
+  "description": "SHIVAX Intent Firewall: a privacy-first Manifest V3 browser extension that helps users see when a website asks them to authorize something different from what they intended.",
   "scripts": {
-    "start": "node server.js",
-    "test": "node --test hosting.test.js"
+    "test": "node --test tests/engine.test.js tests/extension.test.js tests/ai.test.js tests/offers.test.js tests/scan-timing.test.js tests/cloud.test.js",
+    "test:unit": "node --test tests/engine.test.js tests/extension.test.js tests/ai.test.js tests/offers.test.js tests/scan-timing.test.js",
+    "test:backend": "node --test tests/backend.test.js",
+    "test:browser": "node tests/browser/run.js",
+    "train": "node ml/build-dataset.js && node ml/train.js",
+    "backend": "node backend/server.js",
+    "package": "bash scripts/package.sh"
   },
   "engines": {
     "node": ">=18"
   },
-  "dependencies": {
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.5",
-    "express": "^4.21.2",
-    "express-rate-limit": "^7.5.0",
-    "helmet": "^8.0.0"
+  "devDependencies": {
+    "playwright": "1.49.1"
   }
 }

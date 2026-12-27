@@ -135,3 +135,5 @@ input:checked+.toggle-slider:after{transform:translateX(16px)}
   #result-state:not(.hidden) .crest{animation:reveal .38s ease-out}
   @keyframes reveal{from{opacity:.6;transform:scale(.88)}}
 }
+
+.cloud-card{margin-top:10px}.cloud-row{display:flex;align-items:center;justify-content:space-between;gap:8px}.cloud-row h3{margin:0}.cloud-pill{font-size:11px;background:#ecebfd;color:#4630ae;padding:4px 7px;border-radius:7px;font-weight:700}.cloud-pill[data-state=online]{background:#daf5e9;color:#176250}.cloud-pill[data-state=offline]{background:#fff1db;color:#87430c}.cloud-card .setting-desc{margin:8px 0}.cloud-result{margin-top:8px;white-space:pre-line;color:var(--muted);font-size:12px}.cloud-result:empty{display:none}

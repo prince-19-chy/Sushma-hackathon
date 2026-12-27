@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: shivax-download
+    runtime: node
+    plan: free
+    buildCommand: npm ci --prefix backend --omit=dev && node scripts/build.js && npm test --prefix extension && npm test --prefix backend
+    startCommand: node backend/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false

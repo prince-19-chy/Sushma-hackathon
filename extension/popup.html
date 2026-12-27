@@ -57,7 +57,7 @@
               <button id="btn-rescan" class="btn btn-secondary" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10a8.5 8.5 0 1 1 1 7M4 4v6h6"/></svg><span data-i18n="scanAgain">Scan again</span></button>
             </div>
           </section>
-          <details class="card" id="intent-card" open><summary data-i18n="intentFirewallTitle"></summary><div id="intent-body"></div></details>
+          <section class="card cloud-card"><div class="cloud-row"><h3 data-i18n="cloudTitle">RENDER BACKEND</h3><span id="cloud-health" class="cloud-pill" role="status">Checking…</span></div><p class="setting-desc" id="cloud-privacy" data-i18n="cloudPrivacy">Optional check sends only the public site origin, never codes or form data. Your local scan is independent.</p><button type="button" id="btn-cloud-scan" class="btn btn-secondary btn-small" data-i18n="cloudScan">Check site with Render</button><p class="cloud-result" id="cloud-result" role="status"></p></section><details class="card" id="intent-card" open><summary data-i18n="intentFirewallTitle"></summary><div id="intent-body"></div></details>
           <details class="card"><summary data-i18n="keyFindings"></summary><div id="findings-list"></div><p id="registration-detail" class="setting-desc" style="margin:0 15px 14px"></p></details>
         </div>
       </section>
@@ -112,6 +112,11 @@
             <p class="setting-desc" data-i18n="privacyDesc">Everything runs locally by default. SHIVAX never stores passwords, OTPs, card numbers, private messages or field values. History is limited to 50 entries and can be cleared at any time.</p>
             <button type="button" id="btn-clear-all" class="btn btn-secondary btn-small" data-i18n="clearAllData">Clear all SHIVAX data</button>
           </div>
+          <div class="card">
+            <h3 class="card-title">ONLINE HISTORY / अनलाइन इतिहास</h3>
+            <p class="setting-desc">Optional account. Protection works without signing in.</p>
+            <a class="btn btn-secondary" href="account.html" target="_blank" rel="noopener">Manage account &amp; sync</a>
+          </div>
           <details class="card"><summary data-i18n="historyTitle">History</summary>
         <div class="card" id="history-note">
           <p class="body-text" data-i18n="historyPolicy">History is off by default. When you turn it on, SHIVAX stores only the domain, risk score, inferred action, kind and time. It never stores page text, passwords, codes or payment data.</p>
@@ -123,7 +128,7 @@
             <h3 class="card-title" data-i18n="aboutTitle">ABOUT SHIVAX</h3>
             <p class="body-text" data-i18n="aboutText">SHIVAX Intent Firewall helps you see when a website asks you to authorize something different from what you intended. It works fully offline after installation.</p>
             <p class="setting-desc" data-i18n="aboutDisclaimer">The local AI model is advisory. SHIVAX does not guarantee that a site is safe.</p>
-            <p class="setting-desc" id="version-text">Version 0.1.6</p>
+            <p class="setting-desc" id="version-text">Version 0.1.8</p>
           </div>
         </div>
       </section>
@@ -150,6 +155,7 @@
   <script src="engine/ai-model.js"></script>
   <script src="engine/context-analyzer.js"></script>
   <script src="engine/intent-engine.js"></script>
+  <script src="engine/hosted-client.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

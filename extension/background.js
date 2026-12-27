@@ -3,6 +3,8 @@
 // and validated message handling. Page scripts can never call these actions.
 importScripts('engine/utils.js', 'engine/config.js', 'engine/scanner.js', 'engine/domain-intel.js');
 
+importScripts('engine/cloud-config.js', 'engine/cloud-client.js');
+const cloud = SHIVAXCloud.create(SHIVAXCloudConfig, chrome.storage.session);
 const tabStates = {};        // tabId -> state
 const notified = {};         // dedupe notifications
 const MAX_PAGE_STRING = 200;
@@ -344,6 +346,24 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     return false;
   }
 
+  if (['CLOUD_STATUS','CLOUD_SIGNUP','CLOUD_SIGNIN','CLOUD_SIGNOUT','CLOUD_AUTO','CLOUD_UPLOAD','CLOUD_LIST','CLOUD_DELETE'].includes(message.type)) {
+    if (!isExtensionPage(sender)) { sendResponse({success:false,error:'Forbidden'}); return false; }
+    const run = async () => {
+      if(message.type==='CLOUD_UPLOAD'){
+        const r=await chrome.storage.local.get({historyEnabled:false,history:[]});
+        if(!r.historyEnabled) throw Error('Enable local incident history first.');
+        return cloud.handle(message.type,{entries:r.history});
+      }
+      const result=await cloud.handle(message.type,message);
+      if(message.type==='CLOUD_AUTO' && message.enabled===true){
+        await chrome.storage.local.set({historyEnabled:true});
+      }
+      return result;
+    };
+    run().then(r=>sendResponse({success:true,...r}),e=>sendResponse({success:false,error:String(e.message||'Cloud unavailable')}));
+    return true;
+  }
+
   switch (message.type) {
     case 'STOP_SCAN_REPORT':
       if (sender.tab && sender.frameId === 0) stopReport(sender.tab.id);
@@ -452,7 +472,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         const history = Array.isArray(r.history) ? r.history : [];
         history.unshift(entry);
         if (history.length > SHIVAXConfig.LIMITS.maxHistory) history.length = SHIVAXConfig.LIMITS.maxHistory;
-        chrome.storage.local.set({ history: history }, function () { sendResponse({ success: true, saved: true }); });
+        chrome.storage.local.set({ history: history }, function () { cloud.handle('CLOUD_EVENT',{entry}).then(()=>sendResponse({success:true,saved:true}),()=>sendResponse({success:true,saved:true,cloudSyncFailed:true})); });
       });
       return true;
     }

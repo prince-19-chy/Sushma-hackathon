@@ -1,0 +1,13 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const {create}=require('../engine/cloud-client');
+const config={url:'https://sample.supabase.co',key:'sb_publishable_example'};
+function fixture(){
+  let data={};const calls=[];
+  const store={get:async()=>data,set:async r=>{data={...data,...r}},remove:async k=>{delete data[k]}};
+  const client=create(config,store,async(url,init)=>{calls.push({url,init});const session={access_token:'token',refresh_token:'refresh',expires_in:3600,user:{id:'test-id',email:'test@example.com'}};return new Response(JSON.stringify(url.includes('/auth/v1/token')?session:url.includes('/signup')?{}:url.includes('select=')?[]:null),{status:200});});
+  return {client,calls,store};
+}
+test('unconfigured status and no signup request',async()=>{let sent=false;const c=create({url:'',key:''},{get:async()=>({})},async()=>{sent=true});assert.equal((await c.handle('CLOUD_STATUS')).configured,false);await assert.rejects(c.handle('CLOUD_SIGNIN',{email:'test@example.com',password:'password123'}));assert.equal(sent,false);});
+test('sign-in and cloud upload excludes fields and deduplicates',async()=>{const {client:c,calls}=fixture();await c.handle('CLOUD_SIGNIN',{email:'test@example.com',password:'password123'});const entry={domain:'example.com',level:'high',kind:'replay',score:86,timestamp:Date.now(),otp:'123456',password:'secret',url:'https://example.com/private'};assert.equal((await c.handle('CLOUD_UPLOAD',{entries:[entry,entry]})).uploaded,1);const rows=JSON.parse(calls.at(-1).init.body);assert.deepEqual(Object.keys(rows[0]).sort(),['domain','kind','level','occurred_at','score']);assert.equal(calls.at(-1).init.headers.Authorization,'Bearer token');assert.ok(!JSON.stringify(rows).includes('secret'));});
+test('auto-sync opt-in and delete disables future sync',async()=>{const {client:c,calls}=fixture();await c.handle('CLOUD_SIGNIN',{email:'test@example.com',password:'password123'});const entry={domain:'example.com',level:'critical',score:95,kind:'scan',timestamp:Date.now()};await c.handle('CLOUD_EVENT',{entry});assert.equal(calls.length,1);await c.handle('CLOUD_AUTO',{enabled:true});await c.handle('CLOUD_EVENT',{entry});assert.equal(calls.length,2);await c.handle('CLOUD_DELETE');assert.equal((await c.handle('CLOUD_STATUS')).sync,false);await c.handle('CLOUD_EVENT',{entry});assert.equal(calls.length,3);await c.handle('CLOUD_SIGNOUT');assert.equal((await c.handle('CLOUD_STATUS')).signedIn,false);});
+test('registration requires confirmation when no session returned',async()=>{const {client:c}=fixture();assert.equal((await c.handle('CLOUD_SIGNUP',{email:'test@example.com',password:'password123'})).confirmation,true);assert.equal((await c.handle('CLOUD_STATUS')).signedIn,false);});
