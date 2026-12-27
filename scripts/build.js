@@ -6,7 +6,7 @@ if((url||key)&&(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url)||!/^sb_publish
 const base=(process.env.PUBLIC_BASE_URL||process.env.RENDER_EXTERNAL_URL||'https://shivax-api.onrender.com').replace(/\/$/,'');
 if(!/^https:\/\/[a-z0-9.-]+$/.test(base))throw Error('PUBLIC_BASE_URL must be a HTTPS origin');
 fs.rmSync(out,{recursive:true,force:true});fs.cpSync(path.join(root,'website'),out,{recursive:true});fs.mkdirSync(path.join(out,'downloads'));
-const runtimeDirs=['engine','audio','fonts','icons'];const runtimeFiles=['manifest.json','background.js','content.js','interceptor.js','popup.html','popup.js','popup.css','player.html','player.js','account.html','account.js','account.css'];
+const runtimeDirs=['engine','audio','fonts','icons'];const runtimeFiles=['manifest.json','background.js','content.js','interceptor.js','popup.html','popup.js','popup.css','player.html','player.js','account.html','account.js','account.css','blocked.html','blocked.js','blocklist.html','blocklist.js','block.css'];
 const files=[];
 function add(relative){const full=path.join(src,relative);if(fs.statSync(full).isDirectory()){for(const f of fs.readdirSync(full).sort())add(relative+'/'+f);return;}let data=fs.readFileSync(full);if(relative==='engine/cloud-config.js')data=Buffer.from('const SHIVAXCloudConfig = Object.freeze('+JSON.stringify({url,key})+');\n');if(relative==='engine/hosted-client.js')data=Buffer.from(data.toString().replace("'https://shivax-api.onrender.com'",JSON.stringify(base)));files.push({name:relative,data});}
 [...runtimeDirs,...runtimeFiles].forEach(add);

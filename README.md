@@ -1,4 +1,4 @@
-# SHIVAX 0.1.8 — download website + optional cloud history
+# SHIVAX 0.1.9 — download website + optional cloud history
 
 This source release includes the existing local Intent Firewall extension, an Express download website and optional domain-intelligence backend, and a Supabase authentication/history implementation.
 
@@ -14,7 +14,7 @@ npm test --prefix extension
 npm test --prefix backend
 node backend/server.js
 ```
-Open localhost:3000. The website serves the direct ZIP at /downloads/SHIVAX-0.1.8.zip and /health provides service health. Install the ZIP locally for offline protection; the hosted intelligence client defaults to the previous Render endpoint unless PUBLIC_BASE_URL is set.
+Open localhost:3000. The website serves the direct ZIP at /downloads/SHIVAX-0.1.9.zip and /health provides service health. Install the ZIP locally for offline protection; the hosted intelligence client defaults to the previous Render endpoint unless PUBLIC_BASE_URL is set.
 
 ## Supabase setup
 1. Create or choose a Supabase project; use the free plan if available.
@@ -37,4 +37,7 @@ Alternatively use render.yaml as a Blueprint after pushing it; if nested adjust 
 ## Privacy and test scope
 No OTPs, passwords from websites, raw URLs, page text or payment field values are uploaded in incident history. Auth credentials go only to Supabase during sign-in/registration. Optional history includes domain, risk level, risk score, incident type, time. Incidents remain local until explicit consent. Automatic sync is session-specific; failures leave local history available for manual retry. Recent online history shows up to 50 entries. Existing local AI cannot prove server-side OTP intent, and risk classifications are advisory.
 
-Verified: 82 extension tests (including mock auth, history sync, duplicate removal and sign-out), 4 backend tests, ZIP integrity, local /health, homepage, and direct-download bytes. Live Supabase RLS/user-to-user isolation and authenticated sync require a configured project and two test accounts; actual deployed Render endpoint and interactive Chrome require post-deploy verification. No live project credentials are included.
+Verified: 87 extension tests (including mock auth, history sync, duplicate removal and sign-out), 4 backend tests, ZIP integrity, local /health, homepage, and direct-download bytes. Live Supabase RLS/user-to-user isolation and authenticated sync require a configured project and two test accounts; actual deployed Render endpoint and interactive Chrome require post-deploy verification. No live project credentials are included.
+
+## Direct website blocking
+Version 0.1.9 adds local, persistent Chrome declarativeNetRequest redirect rules for explicitly blocked domains and their subdomains. Default policy: hack.com (user-requested), shivax-scam-demo.test and shivax-otp-demo.test (reserved demonstration names). These are local policy decisions, not verified threat intelligence. Open Settings → Manage blocked websites to add or remove domains. Blocked navigations display a bilingual warning in an extension-owned page. No URLs, paths, or OTPs are uploaded by this feature. Chrome DNR does not intercept service-worker-only responses; the rules apply to main-frame requests reaching the network stack. Reload the unpacked extension after replacing its files. Real Chrome verification remains required.

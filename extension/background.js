@@ -3,7 +3,7 @@
 // and validated message handling. Page scripts can never call these actions.
 importScripts('engine/utils.js', 'engine/config.js', 'engine/scanner.js', 'engine/domain-intel.js');
 
-importScripts('engine/cloud-config.js', 'engine/cloud-client.js');
+importScripts('engine/cloud-config.js', 'engine/cloud-client.js', 'engine/navigation-guard.js');
 const cloud = SHIVAXCloud.create(SHIVAXCloudConfig, chrome.storage.session);
 const tabStates = {};        // tabId -> state
 const notified = {};         // dedupe notifications

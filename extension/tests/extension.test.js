@@ -29,11 +29,11 @@ function loadManifest() {
 test('manifest: valid MV3, minimal permissions, least-privilege hosts', function () {
   const m = loadManifest();
   assert.equal(m.manifest_version, 3);
-  assert.equal(m.version, '0.1.8');
+  assert.equal(m.version, '0.1.9');
   assert.match(m.version, /^\d+\.\d+\.\d+$/);
   assert.ok(m.name && m.short_name === 'SHIVAX');
   assert.ok(m.description.length > 20 && m.description.length <= 132);
-  assert.deepEqual(m.permissions.slice().sort(), ['notifications', 'offscreen', 'storage', 'tts', 'webNavigation']);
+  assert.deepEqual(m.permissions.slice().sort(), ['declarativeNetRequest', 'notifications', 'offscreen', 'storage', 'tts', 'webNavigation']);
   assert.equal((m.permissions || []).includes('tabs'), false, 'tabs permission is not requested');
   assert.equal((m.permissions || []).includes('activeTab'), false);
   assert.deepEqual(m.host_permissions.slice().sort(), ['http://*/*', 'https://*/*']);
@@ -197,7 +197,7 @@ test('history is opt-in, bounded, allow-listed and stores no secrets', function 
   assert.ok(/historyEnabled: false/.test(content));
   // History is clearable by the popup.
   assert.ok(/CLEAR_HISTORY/.test(bg) && /CLEAR_HISTORY/.test(stripComments(read('popup.js'))));
-  assert.ok(/chrome\.storage\.local\.clear/.test(stripComments(read('popup.js'))), 'popup can clear all SHIVAX data');
+  assert.ok(/chrome\.storage\.local\.remove\(clearKeys/.test(stripComments(read('popup.js'))), 'popup can clear history/settings without removing direct block policy marker');
 });
 
 test('messaging security: page scripts cannot trigger privileged actions; payloads are validated', function () {

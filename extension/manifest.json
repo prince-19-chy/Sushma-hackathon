@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "SHIVAX \u2014 Intent Firewall",
   "short_name": "SHIVAX",
-  "version": "0.1.8",
-  "description": "Local Intent Firewall with optional online incident history and hosted domain observations.",
+  "version": "0.1.9",
+  "description": "Local Intent Firewall with direct configurable domain blocking, OTP protection and Scam Replay.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -23,7 +23,8 @@
     "webNavigation",
     "notifications",
     "tts",
-    "offscreen"
+    "offscreen",
+    "declarativeNetRequest"
   ],
   "host_permissions": [
     "http://*/*",
@@ -69,6 +70,15 @@
       "resources": [
         "audio/*.mp3",
         "fonts/*.woff2"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ]
+    },
+    {
+      "resources": [
+        "blocked.html"
       ],
       "matches": [
         "http://*/*",

@@ -25,7 +25,7 @@
       learnSites: 'Remember frequent sites locally', domainLookup: 'Public domain registration lookup', lookupPrivacy: 'Optional lookup sends only the estimated registered domain to a public registry. Used on future navigations.',
       privacyTitle: 'PRIVACY AND LEARNING', historyOptIn: 'Save high-risk incidents',
       privacyDesc: 'Everything runs locally by default. SHIVAX never stores passwords, OTPs, card numbers, private messages or field values. History is limited to 50 entries and can be cleared at any time.',
-      clearAllData: 'Clear all SHIVAX data', aboutTitle: 'ABOUT SHIVAX',
+      clearAllData: 'Clear history and settings', aboutTitle: 'ABOUT SHIVAX',
       aboutText: 'SHIVAX Intent Firewall helps you see when a website asks you to authorize something different from what you intended. It works fully offline after installation.',
       aboutDisclaimer: 'The local AI model is advisory. SHIVAX does not guarantee that a site is safe.',
       cloudTitle: 'RENDER BACKEND', cloudPrivacy: 'Optional check sends only the public site origin, never codes or form data. Your local scan is independent.', cloudScan: 'Check site with Render', navOverview: 'Home', navReplay: 'Scam Replay', navSettings: 'Settings'
@@ -45,7 +45,7 @@
       learnSites: 'बारम्बार जाने साइट स्थानीय रूपमा सम्झनुहोस्', domainLookup: 'सार्वजनिक डोमेन दर्ता जाँच', lookupPrivacy: 'वैकल्पिक जाँचले अनुमानित दर्ता डोमेन मात्र सार्वजनिक रजिस्ट्रीमा पठाउँछ। अर्को भ्रमणमा लागू हुन्छ।',
       privacyTitle: 'गोपनीयता र सिकाइ', historyOptIn: 'उच्च जोखिमका घटना सुरक्षित गर्नुहोस्',
       privacyDesc: 'सबै काम सुरुमा स्थानीय रूपमा चल्छ। SHIVAX ले पासवर्ड, OTP, कार्ड नम्बर, निजी सन्देश वा फाँटको मान कदापि राख्दैन। इतिहास ५० प्रविष्टिमा सीमित हुन्छ र जहिले पनि मेटाउन सकिन्छ।',
-      clearAllData: 'SHIVAX को सबै डाटा मेट्नुहोस्', aboutTitle: 'SHIVAX बारे',
+      clearAllData: 'इतिहास र सेटिङ मेट्नुहोस्', aboutTitle: 'SHIVAX बारे',
       aboutText: 'SHIVAX इन्टेन्ट फायरवालले वेबसाइटले तपाईंले चाहेको कामभन्दा फरक कुरा अधिकृत गर्न मागिरहेको छ कि छैन देखाउन मद्दत गर्छ। इन्स्टल गरेपछि पूरा अफलाइन चल्छ।',
       aboutDisclaimer: 'जोखिम स्कोर अनुमानित संकेत हुन्, नापिएको सम्भावना होइनन्। स्थानीय AI मोडेल सल्लाह मात्र हो। SHIVAX ले साइट सुरक्षित छ भन्ने ग्यारेन्टी गर्दैन।',
       cloudTitle: 'रेन्डर ब्याकेन्ड', cloudPrivacy: 'वैकल्पिक जाँचमा सार्वजनिक साइटको ठेगाना मात्र पठाइन्छ, कोड वा फारम डाटा होइन। स्थानीय जाँच स्वतन्त्र छ।', cloudScan: 'रेन्डरबाट साइट जाँच्नुहोस्', navOverview: 'गृह', navReplay: 'रिप्ले', navSettings: 'सेटिङ'
@@ -546,7 +546,9 @@
       state.clearArmed = false;
       try {
         chrome.runtime.sendMessage({type:'CLOUD_SIGNOUT'},()=>{void chrome.runtime.lastError;});
-        chrome.storage.local.clear(function () {
+        chrome.storage.local.get(null, function (stored) {
+          const clearKeys = Object.keys(stored || {}).filter(key => key !== 'directBlocklistInitialized');
+          chrome.storage.local.remove(clearKeys, function () {
           settings = Object.assign({}, DEFAULTS);
           state.lang = settings.language;
           state.history = [];
@@ -555,6 +557,7 @@
           configureVoice();
           applyLanguage();
           renderHistory();
+          });
         });
       } catch (e) {}
     });

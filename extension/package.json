@@ -1,10 +1,10 @@
 {
   "name": "shivax-intent-firewall",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": true,
   "description": "SHIVAX Intent Firewall: a privacy-first Manifest V3 browser extension that helps users see when a website asks them to authorize something different from what they intended.",
   "scripts": {
-    "test": "node --test tests/engine.test.js tests/extension.test.js tests/ai.test.js tests/offers.test.js tests/scan-timing.test.js tests/cloud.test.js",
+    "test": "node --test tests/engine.test.js tests/extension.test.js tests/ai.test.js tests/offers.test.js tests/scan-timing.test.js tests/cloud.test.js tests/navigation-guard.test.js",
     "test:unit": "node --test tests/engine.test.js tests/extension.test.js tests/ai.test.js tests/offers.test.js tests/scan-timing.test.js",
     "test:backend": "node --test tests/backend.test.js",
     "test:browser": "node tests/browser/run.js",
